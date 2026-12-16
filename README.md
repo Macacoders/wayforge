@@ -50,9 +50,9 @@ Default prefix: `~/.wayforge` (Linux/macOS) or `%LOCALAPPDATA%\wayforge` (Window
 
 The installer downloads the platform binary and share archive together with the release's `wayforge-checksums.txt` and verifies both SHA-256 hashes before installing anything; a mismatch aborts with no changes. Releases published with a signed manifest are verified fail-closed: when cosign is absent, the bundle is missing (404), or the manifest itself is missing (404), the install aborts unless you pass `--allow-unsigned` / `-AllowUnsigned`; an invalid signature or any other bundle download or verification failure always aborts. Both installers verify the cosign bundle automatically when cosign is on PATH (see [docs/security/installer-trust.md](docs/security/installer-trust.md) for the full trust model). Releases that predate the checksum asset install unverified with a warning instead.
 
-### Code signing policy
+### Windows code signing
 
-Windows release artifacts are Authenticode-signed via SignPath Foundation. See the [Code signing policy](./CODE_SIGNING_POLICY.md).
+Windows release artifacts are currently **unsigned** (no Authenticode signature). SignPath Foundation declined the project's application, and no free public-trust option is viable for the current direct-download distribution. Integrity is verified via `wayforge-checksums.txt` (SHA-256); SmartScreen may show an unknown-publisher warning. See [Windows code signing](./docs/security/windows-code-signing.md).
 
 ### Requirements
 
@@ -66,13 +66,23 @@ Open the OpenCode TUI with `opencode`, then run `/connect` to authenticate a pro
 
 The provider IDs you connect must match the `enabled_providers` list and the `provider` block in `opencode.jsonc` (see step 4). See the [OpenCode providers doc](https://opencode.ai/docs/providers) for supported providers.
 
+The `openai-compatible` provider does not use `/connect`. Instead, export `OPENAI_BASE_URL` and `OPENAI_API_KEY` in the process environment before launching OpenCode (a project `.env` file is not read). A missing variable stays literal (`${OPENAI_API_KEY}`) in the generated config and the request fails loudly. After install, run `/models` and pick e.g. `openai-compatible/kimi-k2.6`.
+
 ### 3. Install the runtime into your repo
 
 Install the workflow into a target repository:
 
 ```bash
-wfg install --repo /path/to/repo --providers openai
+wfg install --repo /path/to/repo --providers openai-compatible
 ```
+
+`--runtime` selects the target runtime: `opencode` (default), `kilocode`, or `claude`:
+
+```bash
+wfg install --repo /path/to/repo --runtime claude
+```
+
+Claude Code manages its own authentication, so `--providers` is ignored for `--runtime claude`. `--model` accepts a Claude alias (`sonnet`, `opus`, `haiku`, `fable`), `inherit` (the default, so subagents follow the session model), or a full Claude model ID; `--small-model` is rejected for Claude because Claude Code has no small-model concept. See [`docs/ai/decisions/ADR-0048-claude-code-runtime-projection.md`](./docs/ai/decisions/ADR-0048-claude-code-runtime-projection.md).
 
 | Command | Purpose |
 |---|---|
@@ -82,21 +92,6 @@ wfg install --repo /path/to/repo --providers openai
 
 Use `--dry-run` to preview and `--force` to refresh managed files. Remove the CLI itself with `install.sh --uninstall` or `install.ps1 -Uninstall`.
 
-#### Laberit environment variables
-
-When installed with `--providers laberit`, both runtimes (OpenCode and Kilo Code) emit the same provider shape: `env: ["OPENAI_API_KEY"]` plus `options.baseURL: "${OPENAI_BASE_URL}"`. You must set both variables in the process environment before launching either runtime — a project `.env` file is not picked up:
-
-```bash
-export OPENAI_BASE_URL="https://<laberit-endpoint>/v1"
-export OPENAI_API_KEY="<laberit-key>"
-```
-
-Both variables are required. If one is missing, `${VAR}` stays a literal placeholder and the request fails loudly (it is not silently sent with an empty key).
-
-For Kilo Code, run `kilo config check` after setting the variables. It validates the config shape but not the presence of the variables. Kilo treats a project-level `kilo.jsonc` as untrusted and rejects active `{env:VAR}` references, which is why the generated config uses the unified form above.
-
-Existing installs that used `{env:}` in OpenCode switch to the unified form on the next `wfg install --repo <path> --force`; the environment variable names do not change.
-
 ### 4. Review the generated files
 
 `wfg install` installs wayforge artifacts into one canonical `.agents/` tree and wires each runtime to it:
@@ -105,11 +100,25 @@ Existing installs that used `{env:}` in OpenCode switch to the unified form on t
 - **`opencode.jsonc` / `kilo.jsonc`** — generated runtime config. Skills and the ponytail plugin point at `.agents/skills` and `.agents/plugins/ponytail/ponytail.mjs`.
 - **`.opencode/agents` + `.opencode/commands`** — OpenCode directory pointers to the matching `.agents/` categories (relative symlink, or Windows junction fallback).
 - **`.kilo/agents` + `.kilo/commands`** — Kilo Code directory pointers to `.agents/` (Kilo no longer reads `.opencode/`).
+- **`.claude/agents`, `.claude/commands`, `.claude/skills`, `CLAUDE.md`** — Claude Code projection generated at install time from `base/**`. Agents, commands, and colliding skills are generated copies; skill-only entries link to `.agents/skills`. `CLAUDE.md` imports `@AGENTS.md`. These are build artifacts, not source.
 - **`.wayforge-managed`** — the manifest of managed paths (with a `project_id` header) that tracks everything wayforge owns.
 
-Pi reads `.agents/skills/**/SKILL.md` natively and needs no installer step. Per-runtime materialization of `.agents/` into native trees is future work. See [`docs/compatibility-matrix.md`](./docs/compatibility-matrix.md) for verified runtime support.
+Pi reads `.agents/skills/**/SKILL.md` natively and needs no installer step. OpenCode and Kilo still use pointers plus generated config; Claude Code is the exception — its translated projection is generated because its frontmatter must be translated (ADR-0048). Per-runtime materialization of `.agents/` for other runtimes is future work. See [`docs/compatibility-matrix.md`](./docs/compatibility-matrix.md) for verified runtime support.
 
-All of these are generated output, not source, and must not be hand-edited. To refresh managed artifacts and regenerate config after a template update, re-run `wfg install --repo <path> --force`.
+All of these are generated output, not source, and must not be hand-edited. To refresh managed artifacts and regenerate config after a template update, re-run `wfg install --repo <path> --force`. In a mixed install, changing `base/**` also requires `wfg install --repo <path> --runtime claude --force` to regenerate the Claude copies; symlinked skill-only entries update automatically.
+
+### Known limitations (Claude Code projection)
+
+The Claude projection accepts documented losses (full register in [ADR-0048](./docs/ai/decisions/ADR-0048-claude-code-runtime-projection.md); status in the [compatibility matrix](./docs/compatibility-matrix.md)):
+
+- Bash/PowerShell per-command deny prefixes and `external_directory` rules cannot be expressed per subagent; broad Bash/PowerShell stay allowed.
+- `permissionMode` is ignored when the main session runs in `bypassPermissions`, `acceptEdits`, or auto mode.
+- No default-agent setting: primary agents and hard `agent:` routing require `claude --agent <name>`; commands use an instruction role line instead.
+- `AskUserQuestion` is removed from subagents; `Agent(research, code, architect)` allow-lists are only enforced in main-session `--agent` mode.
+- No per-agent provider models: `model: inherit` or one `--model` for all agents; `--small-model` is unavailable.
+- Ponytail plugin hooks are not ported; `/ponytail` is guidance-only and `/ponytail-help` paths are annotated.
+- Colliding command bodies are dropped except `agent:` + `$ARGUMENTS` (notably the `plan` command's body guidance).
+- `temperature: 0.1` on `code` is dropped; Claude Code has no temperature control.
 
 ### 5. Onboard the repository with `/init`
 
@@ -128,7 +137,7 @@ Prefer a clone over the release? Run the installer straight from TypeScript sour
 git clone https://github.com/Macacoders/wayforge.git
 cd wayforge
 npm install
-npx tsx cli/src/index.ts install --repo /path/to/your-project --providers openai
+npx tsx cli/src/index.ts install --repo /path/to/your-project --providers openai-compatible
 ```
 
 Build a standalone binary with `make cli-binary` (no Node.js needed).
@@ -200,23 +209,25 @@ flowchart LR
 
 ### GitHub authentication for `/issue`
 
-`/issue` talks to the GitHub Issues API through a GitHub App (OAuth Device Flow), not a personal access token. `.gh-config/app.yml` alone is not enough — it only stores the Client ID. The app itself must be created, permissioned, installed, and then authorized on first use.
+`/issue` resolves credentials in this order: `GITHUB_TOKEN`, `GH_TOKEN`, then
+an internal GitHub CLI lookup. Prefer a fine-grained, repository-scoped PAT
+for the environment variables. Grant **Issues** and **Pull requests** read and
+write access, plus **Contents** read access for PR operations. Alternatively,
+run `gh auth login` when a machine-wide GitHub CLI credential for all of that
+machine's repositories is appropriate.
 
-1. Create the app: go to [github.com/settings/apps](https://github.com/settings/apps) → **New GitHub App**.
-2. Set permissions: **Issues (Read & Write)** and **Pull Requests (Read & Write)**.
-3. Under **Identifying and authorizing users**, enable **Device Flow**.
-4. Save the app and copy the **Client ID** (GitHub shows it on the app page; modern IDs look like `Iv23li…`).
-5. Install the app on the target repository or organization (the app page → **Install App**).
-6. Supply the Client ID in one of these ways:
-   - Pass it at install time: `wfg install --repo <path> --gh-app-client-id <client-id>` (writes `.gh-config/app.yml`), or
-   - Set the `GH_APP_CLIENT_ID` environment variable, or
-   - Hand-create `.gh-config/app.yml` in the repo with `client_id: <client-id>`.
+Inject credentials through a secret manager, direnv, or OS keyring-backed
+environment integration; do not commit tokens, put them in generated config,
+or paste them into agent prompts. Verify the configured repository access with:
 
-On the first `/issue` use, a one-time browser authorization opens (device flow). The token is cached at `.gh-config/github-token.json` (file mode `0600`) and refreshed silently afterwards.
+```bash
+npx tsx .agents/skills/shared-task/scripts/gh-issue.ts check
+```
 
-- `GH_CONFIG_DIR` overrides the config directory; otherwise the repo-local `.gh-config/` is used, falling back to `~/.config/opencode`.
-- `.gh-config/` is gitignored — never commit it.
-- Headless/CI: set `GITHUB_TOKEN` (or `GH_TOKEN`); it takes precedence over the device flow.
+**Breaking change:** `/issue` no longer reads, refreshes, or removes legacy
+`.gh-config/github-token.json` or `.gh-config/app.yml` files. Existing users
+must configure an environment token or authenticate the GitHub CLI; remove old
+credential files manually only after confirming they are no longer needed.
 
 Helper operations (list, create, claim, close, PR creation) are documented in [`base/skills/shared-task/SKILL.md`](./base/skills/shared-task/SKILL.md).
 

@@ -77,7 +77,7 @@ Verification policy:
 - Releases published with a signed manifest are verified fail-closed: cosign plus a valid bundle is mandatory. When cosign is absent, the bundle is confirmed missing (404), or the manifest itself is confirmed missing (404), the install aborts unless `--allow-unsigned` / `-AllowUnsigned` is passed (or the `WAYFORGE_ALLOW_UNSIGNED=1` environment variable is set). An invalid signature or any other bundle download or verification failure always aborts — `--allow-unsigned` never bypasses a bad signature; it only covers absent verification material.
 - Legacy releases that predate the signed manifest keep the warn-and-continue behavior: a confirmed-missing checksum asset (HTTP 404) warns and installs unverified.
 - Both `install.sh` and `install.ps1` perform this verification automatically when cosign is on PATH; Windows is not manual-only. The manual `cosign verify-blob --bundle` command above stays documented for users without cosign.
-- `wfg upgrade` currently verifies hashes only; bundle verification there is a recorded follow-up gap (ADR-0048).
+- `wfg upgrade` currently verifies hashes only; bundle verification there is a recorded follow-up gap (ADR-0050).
 
 ### Node.js `SHASUMS256.txt` verification
 

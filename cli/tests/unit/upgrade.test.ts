@@ -925,7 +925,7 @@ describe('upgrade', () => {
 		expect(result.outcome).toBe('updated')
 		expect(lines).toContain(`upgraded wayforge to v9.0.0`)
 		expect(lines).toContain(
-			'note: upgrade verifies SHA-256 checksums only; verify the cosign bundle with cosign verify-blob for signature verification (ADR-0048)',
+			'note: upgrade verifies SHA-256 checksums only; verify the cosign bundle with cosign verify-blob for signature verification (ADR-0050)',
 		)
 		expect(
 			fs.readFileSync(

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Release publishes a cosign-signed `wayforge-checksums.txt.sigstore.json` bundle (keyless, Fulcio + Rekor; workflow identity `release.yml@refs/heads/main`) alongside the checksum manifest (ADR-0048).
+- Release publishes a cosign-signed `wayforge-checksums.txt.sigstore.json` bundle (keyless, Fulcio + Rekor; workflow identity `release.yml@refs/heads/main`) alongside the checksum manifest (ADR-0050).
 - `wayforge-checksums.txt` now covers the two installer scripts (`install.sh`, `install.ps1`) in addition to every platform binary and both share archives.
 - `--no-modify-path` / `-NoModifyPath` installer flag to skip all persistent PATH writes and print manual instructions instead.
 - `--allow-unsigned` / `-AllowUnsigned` (or the `WAYFORGE_ALLOW_UNSIGNED=1` environment variable) installer opt-out for missing verification material — cosign not installed, a missing signature bundle, or a missing checksum manifest. It never bypasses an invalid signature or a non-404 failure.
@@ -22,10 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node.js provisioning verifies the `SHASUMS256.txt` digest from `nodejs.org` before extracting the Node archive (`install.sh` and `install.ps1`).
 - The cosign identity pin is an exact `--certificate-identity` value instead of a regexp, so dots in `github.com`/`.github` cannot act as wildcards.
 - `wfg upgrade` prints a warning that it verifies SHA-256 checksums only and does not verify the cosign bundle.
+- **Breaking:** Renamed the `laberit` provider to `openai-compatible` (Issue #275). Install with `--providers openai-compatible`; model IDs are now `openai-compatible/kimi-k2.6` (was `laberit/laberit-ai-preview`), `openai-compatible/kimi-k2.5` (was `laberit/laberit-ai`), `openai-compatible/gpt-5.6-luna`, and `openai-compatible/kimi-k2.7-code`. Each neutral model key carries `id` with the endpoint's real `laberit-*` ID, so requests keep working while `/models` stays neutral; `laberit` remains only as that upstream identifier. Environment variables (`OPENAI_BASE_URL` / `OPENAI_API_KEY`), model limits, defaults, and agent pins are unchanged. There is no `laberit` alias; re-run `wfg install --repo <path> --providers openai-compatible --force` to migrate existing installs. See ADR-0049.
 
 ### Removed
 
 - Removed `install/legacy/**` (the frozen legacy Bash/PowerShell installers) and its legacy-only bats/Pester tests. `wfg` is the only supported installer. Release artifacts are unchanged. Contributors relying on the frozen source scripts lose them.
+- Removed the SignPath application artifacts (`CODE_SIGNING_POLICY.md`, `.signpath/artifact-configuration.xml`) and the README claim that Windows artifacts are Authenticode-signed. SignPath Foundation denied the project's application on 2026-11-03; Windows release artifacts are unsigned and integrity is verified with `wayforge-checksums.txt` (SHA-256). See [Windows code signing](docs/security/windows-code-signing.md).
 
 ### Fixed
 

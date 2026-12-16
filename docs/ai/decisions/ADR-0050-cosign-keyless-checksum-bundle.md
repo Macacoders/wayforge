@@ -1,4 +1,4 @@
-# ADR-0048: Cosign Keyless Signing of the Release Checksum Manifest
+# ADR-0050: Cosign Keyless Signing of the Release Checksum Manifest
 
 Date: 2026-10-30
 Status: Accepted
