@@ -82,6 +82,5 @@ Verify that all required labels exist; lists any missing labels and exits 1 if a
 - Do not auto-create labels.
 - Mutating commands (`claim`, `assign`, `release`, `close`, `prclose`, `edit`) reject pull request numbers; `show` is read-only and still accepts them. `--dry-run` does not resolve the target, so PR rejection applies to real runs only.
 - Label names are matched case-sensitively (repo labels, issue labels, and `edit` add/remove conflicts) — keep this behavior for consistency with `ensureRequiredLabels`.
-- `edit` validates its arguments before the first mutation, then checks added labels exist in the repo (adding any requires the full required label set) and removed labels are present on the issue; a network/5xx failure between sequential API calls can still leave earlier changes applied (the REST API has no transaction).
 - Do not use `gh repo view`.
 - Do not mutate issues without clear user intent.
