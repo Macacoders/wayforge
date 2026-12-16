@@ -22,7 +22,7 @@ This is not a claim that no free option exists in absolute terms. Microsoft Stor
 
 ## Verification
 
-Integrity is currently verified with `wayforge-checksums.txt` (SHA-256), which covers every platform binary and both share archives. The one-shot installers and `wfg upgrade` verify the relevant hashes before changing anything; a mismatch aborts with no changes.
+Integrity is currently verified with `wayforge-checksums.txt` (SHA-256), which covers every platform binary and both share archives. `wfg upgrade` and the one-shot installers verify the relevant hashes before any prefix mutation; a mismatch aborts with no changes. Only releases predating the checksum asset (confirmed by an HTTP 404) fall back to installing unverified with a warning; any other checksum download failure aborts.
 
 Because the binaries are unsigned, Windows SmartScreen may show an unknown-publisher warning on first run. Only run assets downloaded from the [official GitHub release](https://github.com/Macacoders/wayforge/releases) and verify the SHA-256 checksum against `wayforge-checksums.txt`.
 
