@@ -20,11 +20,7 @@ import type { Runtime } from '../../src/types.js'
 
 const RUNTIMES: Runtime[] = ['opencode', 'kilocode']
 
-function installThroughCli(
-	repo: string,
-	providers: string,
-	extra: string[] = [],
-): void {
+function installThroughCli(repo: string, providers: string): void {
 	const result = spawnSync(
 		process.execPath,
 		[
@@ -35,7 +31,6 @@ function installThroughCli(
 			repo,
 			'--providers',
 			providers,
-			...extra,
 			'--skip-node-check',
 			'--no-track',
 		],
