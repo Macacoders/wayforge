@@ -101,10 +101,4 @@ b84b0b0 docs(shared-task): shorten edit reference (Issue #288)
 
 ## Outcome
 
-Delivered a one-line replacement of the `### edit` paragraph in `base/skills/shared-task/SKILL.md`; no code, tests, or generated artifacts changed. The final text covers the open-issue/PR constraint, at-least-one-field rule, label flag behavior, preflight and required-label validation, no auto-create, and argument-only `--dry-run`, then delegates output and safety rules to the existing sections.
-
-Deviations from the original plan:
-- Grouped bullets became a single condensed paragraph to match the other operations and keep the diff minimal.
-- These accurate details were intentionally omitted and are listed above in Step 3: `--title` non-empty validation, empty-file-clears-body, unknown/missing-value flag rejection, and the single-`PATCH`-before-labels mutation order.
-
-Validation: `npx vitest run tests/typescript/gh-issue` (143 passed) and `make check` (green).
+Delivered the one-line `### edit` replacement in `base/skills/shared-task/SKILL.md`; no code, tests, or generated artifacts changed. Validation: `npx vitest run tests/typescript/gh-issue` (143 passed) and `make check` (green).
