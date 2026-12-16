@@ -24,7 +24,7 @@ Create an issue. `--body-file` reads the body from a file (e.g. `temp/issue-<slu
 
 ### edit `<issue-number>` [`--title <title>`] [`--body-file <path>`] [`--add-label <name>`]... [`--remove-label <name>`]...
 
-Update title, body, and/or labels on an open issue (not a PR or closed issue); at least one field required. `--body-file` behaves like `create`; label flags repeat, dedupe, accept `--flag=value`, and reject empty values and add/remove conflicts. Validates label changes (including required labels) before mutation; no auto-create; `--dry-run` validates arguments only. See `Output conventions` and `Safety minimums`.
+Update title, body, and/or labels on an open issue (not a PR or closed issue); at least one field required. `--body-file` behaves like `create`; label flags repeat, dedupe, accept `--flag=value`, and reject empty values and add/remove conflicts. Validates label changes before mutation: additions must exist and adding labels requires the required label set, removals must be present; no auto-create; `--dry-run` validates arguments only. See `Output conventions` and `Safety minimums`.
 
 ### claim `<issue-number>`
 
