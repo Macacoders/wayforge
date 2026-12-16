@@ -8,7 +8,7 @@ SignPath Foundation denied the project's application for free OSS code signing o
 
 ## Alternatives evaluated
 
-No free public-trust Authenticode option is viable for the current direct-download distribution (`install.ps1` + `wayforge-win32-*.exe` from GitHub Releases).
+No free public-trust Authenticode option is viable for the current direct-download distribution (`install.ps1` + `wayforge-win32-*.exe` from GitHub Releases): the free alternatives are Store-only (Microsoft Store MSIX, rejected), require an established user base (OSSign / Necessary Code Signing), or lack public trust (self-signed).
 
 | Option | Cost | Verdict |
 |---|---|---|
@@ -17,8 +17,6 @@ No free public-trust Authenticode option is viable for the current direct-downlo
 | Self-signed certificate | Free | Not public trust; unacceptable for public releases. |
 | Certum Open Source | Paid | Exists but not adopted. |
 | Azure Artifact Signing | Paid | Exists but not adopted. |
-
-This is not a claim that no free option exists in absolute terms. Microsoft Store MSIX is free but was rejected because it changes the distribution channel and is not a drop-in for the current installer; none of the free options is viable for the current direct-download model.
 
 ## Verification
 
