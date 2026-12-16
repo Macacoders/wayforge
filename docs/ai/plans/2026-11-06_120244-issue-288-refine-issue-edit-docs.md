@@ -9,7 +9,7 @@ required_gates:
 
 # Issue #288: Refine `/issue edit` documentation — Implementation plan
 
-**Goal:** Replace the dense `### edit` paragraph in `base/skills/shared-task/SKILL.md` with one condensed reference paragraph that matches the sibling operation style, describes `cmdEdit` accurately, and delegates shared semantics to `Output conventions` and `Safety minimums` instead of restating them.
+**Goal:** Replace the dense `### edit` paragraph in `base/skills/shared-task/SKILL.md` with one condensed reference paragraph that matches the sibling operation style, describes `cmdEdit` accurately, and leaves shared semantics in `Output conventions` and `Safety minimums` instead of restating them.
 
 **Architecture:** Documentation-only change to the shared-task skill source template. The content is derived from `cmdEdit` and its helpers in `base/skills/shared-task/scripts/gh-issue.ts`. The generated `.opencode/skills/shared-task/SKILL.md` is not edited; it is rebuilt from `base/**` by the installer.
 
@@ -23,7 +23,7 @@ required_gates:
 
 ### Task 1: Rewrite the `edit` reference section
 
-**Objective:** Replace the dense `### edit` paragraph with a single condensed paragraph covering fields, preflight validation, dry-run semantics, and output, linking shared behavior to `Output conventions` and `Safety minimums`.
+**Objective:** Replace the dense `### edit` paragraph with a single condensed paragraph covering fields, label flag behavior, and dry-run semantics, leaving shared output and safety rules in `Output conventions` and `Safety minimums`.
 
 **Files:**
 - Modify: `base/skills/shared-task/SKILL.md:25-27` (the `### edit` section only)
@@ -52,7 +52,7 @@ Read `cmdEdit` and confirm the documented contract before writing. Verified fact
 - Mutation order: title/body are applied together in one `PATCH`; then labels are added one request at a time; then labels are removed one request at a time.
 - Success prints the issue URL. `--json` prints `{ number, url, updated_fields }`, where `updated_fields` lists `title`, `body`, `label+<name>`, and `label-<name>` in applied order.
 - Failures print to stderr with exit 1.
-- Cross-operation rules — case-sensitive label matching and the lack of a transaction across sequential API calls — stay in `Safety minimums`; the `edit` section should reference them instead of restating them.
+- Cross-operation rules — case-sensitive label matching — stay in `Safety minimums`; the `edit` section should not restate them. The edit-specific validation/transaction bullet is removed because other mutating commands handle those rules the same way without documenting them separately.
 
 **Step 2: Add or update validation**
 
@@ -67,12 +67,13 @@ Do not add a documentation-snapshot test; that would exceed this issue's scope a
 
 **Step 3: Write minimal implementation**
 
-Replace only the `### edit` section (keep the heading line and its usage signature). Delivered as one condensed paragraph matching the other operations' style, covering the open-issue/PR constraint, at-least-one-field rule, label flag behavior, preflight and required-label validation, no auto-create, and argument-only `--dry-run`, then referencing `Output conventions` and `Safety minimums`.
+Replace only the `### edit` section (keep the heading line and its usage signature). Delivered as one condensed paragraph matching the other operations' style, covering the open-issue/PR constraint, at-least-one-field rule, `--body-file` behaving like `create`, label flags that repeat/dedupe/accept `--flag=value` and are validated before mutation, and argument-only `--dry-run`. Also removed the `edit`-specific bullet from `Safety minimums`.
 
 Deliberate compression (confirmed by the ponytail review):
 - Grouped bullets were dropped because every sibling operation is a single paragraph; one line keeps the diff minimal and consistent.
-- Shared output, failure, credential, and cross-operation rules stay in the referenced sections rather than being restated.
-- These accurate details were intentionally left out of the paragraph and remain true of `cmdEdit`: `--title` rejects empty values, an empty `--body-file` clears the body, unknown options and missing flag values are rejected, and title/body are applied in one `PATCH` before label mutations.
+- Shared output, failure, credential, and cross-operation rules stay in `Output conventions` / `Safety minimums` rather than being restated; the explicit pointer was dropped during review to match sibling brevity.
+- These accurate details were intentionally left out of the paragraph and remain true of `cmdEdit`: `--title`/label empty-value and add/remove conflict rejection, unknown/missing-value flag rejection, an empty `--body-file` clears the body, required-label/existence preflight details, no auto-create, title/body applied in one `PATCH` before label mutations, and output/`--json` shape (covered by `Output conventions`).
+- The `edit`-specific `Safety minimums` bullet was removed because label prevalidation and non-transactional sequential API calls are handled the same way by the other mutating commands, which do not document them separately.
 
 **Step 4: Run test to verify pass**
 
@@ -85,20 +86,27 @@ make check
 
 Result:
 - `npx vitest run tests/typescript/gh-issue` — 143 tests passed (2 files); no test file changed.
-- `make check` — green (typecheck, lint, format, duplication; 5.24% duplicated lines, under the 8% threshold).
+- `make check` — green (452 passed / 13 skipped; typecheck, lint, format, duplication at 4.41% lines / 5.60% tokens, under the 8% threshold).
 - Read-through confirmed every statement maps to `cmdEdit` or its helpers and no claim contradicts `Output conventions` or `Safety minimums`.
 
 **Step 5: Commit**
 
-Done on `feature/issue-288-refine-edit-docs`, branched from `develop` (not the open #293 branch), as four incremental commits that progressively condensed the paragraph:
+Done on `feature/issue-288-refine-edit-docs`, branched from `develop` (not the open #293 branch), as four incremental commits that progressively condensed the paragraph, plus review follow-ups, a `develop` merge, and plan-memory bookkeeping:
 
 ```text
 0e4fe0b docs(shared-task): refine edit operation reference (Issue #288)
 ef50dd0 docs(shared-task): match edit reference to operation paragraph style (Issue #288)
 35a835f docs(shared-task): condense edit reference (Issue #288)
 b84b0b0 docs(shared-task): shorten edit reference (Issue #288)
+e18c48b docs(shared-task): clarify required-label validation on edit (Issue #288)
+508b4c1 docs(shared-task): condense edit reference (Issue #288)
+fcbfc1e Merge branch 'develop' into feature/issue-288-refine-edit-docs
+d655efc docs(plans): close superseded and completed plans (Issue #288)
+1041a1d docs(plans): align issue 288 plan with delivered work (Issue #288)
+4647d83 docs(plans): trim redundant plan outcome and log wording (Issue #288)
+1281fc1 docs(shared-task): remove edit-specific safety bullet (Issue #288)
 ```
 
 ## Outcome
 
-Delivered the one-line `### edit` replacement in `base/skills/shared-task/SKILL.md`; no code, tests, or generated artifacts changed. Validation: `npx vitest run tests/typescript/gh-issue` (143 passed) and `make check` (green).
+Delivered the one-line `### edit` replacement in `base/skills/shared-task/SKILL.md` and removed the `edit`-specific `Safety minimums` bullet; Task 1 changed no code, tests, or generated artifacts (separate branch commits carry plan-memory bookkeeping and a one-line `superseded` status check in `base/skills/ai-memory/scripts/ai-memory.ts`). Validation: `npx vitest run tests/typescript/gh-issue` (143 passed) and `make check` (green; 452 passed / 13 skipped; duplication 4.41% lines / 5.60% tokens).
