@@ -1,4 +1,4 @@
-# ADR-0048: Rename the `laberit` Provider to `openai-compatible`
+# ADR-0049: Rename the `laberit` Provider to `openai-compatible`
 
 Date: 2026-11-03
 Status: Accepted
