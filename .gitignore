@@ -13,6 +13,7 @@ Thumbs.db
 # Environment / secrets
 .env
 .env.*
+.envrc
 !.env.example
 !.env.*.example
 
@@ -50,5 +51,7 @@ temp/
 .kilo/commands/
 opencode.jsonc
 kilo.jsonc
+.claude/
+CLAUDE.md
 .wayforge-managed
 installed-projects.json

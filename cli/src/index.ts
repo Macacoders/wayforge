@@ -41,18 +41,14 @@ program
 		new Command()
 			.createOption(
 				'--runtime <name>',
-				'Runtime to configure: opencode (default) or kilocode.',
+				'Runtime to configure: opencode (default), kilocode, or claude. Claude Code manages authentication itself; for claude, --model accepts a Claude alias (sonnet, opus, haiku, fable), inherit, or a full Claude model ID instead of <provider>/<model>.',
 			)
-			.choices(['opencode', 'kilocode'])
+			.choices(['opencode', 'kilocode', 'claude'])
 			.default('opencode'),
 	)
 	.option(
 		'--ref <ref>',
 		'Fetch source from a specific Git ref (tag, branch, commit) on GitHub. Without --ref, installs from the local wayforge source tree.',
-	)
-	.option(
-		'--gh-app-client-id <id>',
-		'GitHub App Client ID for issue management (Iv1...). Creates .gh-config/app.yml.',
 	)
 	.option(
 		'--dry-run',
@@ -77,7 +73,6 @@ program
 			smallModel: options.smallModel as string | undefined,
 			runtime: options.runtime as Runtime,
 			ref: options.ref as string | undefined,
-			ghAppClientId: options.ghAppClientId as string | undefined,
 			dryRun: Boolean(options.dryRun),
 			force: Boolean(options.force),
 			skipNodeCheck: Boolean(options.skipNodeCheck),
