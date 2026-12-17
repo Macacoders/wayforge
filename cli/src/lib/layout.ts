@@ -82,6 +82,7 @@ export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 			pluginEntry('ponytail'),
 			pluginEntry('session-tracker'),
 			pluginEntry('token-counter'),
+			pluginEntry('wayforge-update'),
 		],
 		minimumOpenCodeMajor: 2,
 	},
@@ -98,6 +99,7 @@ export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 			pluginEntry('ponytail', 'ponytail.mjs'),
 			pluginEntry('session-tracker', 'index.js'),
 			pluginEntry('token-counter', 'index.js'),
+			pluginEntry('wayforge-update', 'kilo.js'),
 		],
 	},
 }

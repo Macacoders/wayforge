@@ -25,6 +25,7 @@ const expected = {
 			'./.agents/plugins/ponytail',
 			'./.agents/plugins/session-tracker',
 			'./.agents/plugins/token-counter',
+			'./.agents/plugins/wayforge-update',
 		],
 		minimumOpenCodeMajor: 2,
 	},
@@ -41,6 +42,7 @@ const expected = {
 			'./.agents/plugins/ponytail/ponytail.mjs',
 			'./.agents/plugins/session-tracker/index.js',
 			'./.agents/plugins/token-counter/index.js',
+			'./.agents/plugins/wayforge-update/kilo.js',
 		],
 		minimumOpenCodeMajor: undefined,
 	},
@@ -100,6 +102,22 @@ describe('plugin entry shapes', () => {
 		for (const entry of pluginEntriesFor('kilocode')) {
 			expect(entry).toMatch(/\/[^/]+\.(mjs|js)$/)
 		}
+	})
+})
+
+describe('wayforge-update plugin (#274)', () => {
+	it('is listed in both runtime plugin entries', () => {
+		expect(pluginEntriesFor('opencode')).toContain(
+			'./.agents/plugins/wayforge-update',
+		)
+		expect(pluginEntriesFor('kilocode')).toContain(
+			'./.agents/plugins/wayforge-update/kilo.js',
+		)
+	})
+
+	it('keeps four shipped plugin entries per runtime', () => {
+		expect(pluginEntriesFor('opencode')).toHaveLength(4)
+		expect(pluginEntriesFor('kilocode')).toHaveLength(4)
 	})
 })
 
