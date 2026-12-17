@@ -10,6 +10,8 @@ required_gates:
 # Issue #271: Harden install path and add cosign keyless checksum verification
 
 > **Amended 2026-12-17:** the cosign ADR created by this plan was renumbered from ADR-0048 to ADR-0050 (ADR-0048 went to the Claude Code runtime projection); all references below use the current `ADR-0050-cosign-keyless-checksum-bundle.md` numbering. Task bodies are unchanged.
+>
+> **Contract superseded 2026-11-03:** the signed-era cutoff/fail-closed policy, `--allow-unsigned` opt-out, and automatic Windows verification in the goal/decisions/tasks below were superseded by ADR-0050 (Decisions 3 and 6) and `docs/ai/plans/2026-11-03_114337-issue-271-review-signed-era-verification.md`; later review fixes are in `docs/ai/plans/2026-12-17_002120-issue-271-review-fixes.md`. The task bodies below are kept as history, not as the current contract.
 
 **Goal:** The release publishes a cosign-keyless-signed checksum manifest bundle (`.sigstore.json`) that covers every asset plus both installer scripts, `install.sh` verifies that bundle when cosign is available, both installers stop recommending the `irm | iex` / `curl | sh` cradle and gain a `--no-modify-path` / `-NoModifyPath` opt-out, the signed-install trust model and AMSI context are documented, and a self-hosted release rehearsal is handed to @PabloBen with exact commands and configuration.
 
