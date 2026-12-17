@@ -7,8 +7,7 @@ import {
   readdir,
 } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import os from 'node:os'
+import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import {
@@ -24,8 +23,6 @@ import {
 import { server as opencodeServer } from '../../../base/plugins/wayforge-update/index.js'
 import kiloPlugin from '../../../base/plugins/wayforge-update/kilo.js'
 
-const RELEASE_ROOT = 'http://localhost:1/releases'
-const LOOKUP_URL = `${RELEASE_ROOT}/latest`
 /** Production tag URL that passes the redirect validation. */
 const PROD_TAG_BASE = 'https://github.com/Macacoders/wayforge/releases/tag/'
 const PROD_LOOKUP_URL = 'https://github.com/Macacoders/wayforge/releases/latest'
@@ -153,21 +150,6 @@ describe('resolveInstallPrefix / resolveCachePath', () => {
     expect(prefix.endsWith(path.join('.wayforge'))).toBe(true)
   })
 
-  it('honours WAYFORGE_NOTIFIER_CACHE only in test mode', () => {
-    expect(
-      resolveCachePath(
-        { WAYFORGE_NOTIFIER_TEST: '1', WAYFORGE_NOTIFIER_CACHE: '/tmp/cache.json' },
-        'linux',
-      ),
-    ).toBe(path.resolve('/tmp/cache.json'))
-  })
-
-  it('ignores WAYFORGE_NOTIFIER_CACHE without the test flag', () => {
-    expect(
-      resolveCachePath({ WAYFORGE_NOTIFIER_CACHE: '/tmp/cache.json' }, 'linux'),
-    ).toBe(path.join(os.homedir(), '.cache', 'wayforge', 'update-notifier.json'))
-  })
-
   it('defaults to the user cache dir per platform', () => {
     expect(
       resolveCachePath({ LOCALAPPDATA: 'C:\\Users\\t\\AppData\\Local' }, 'win32'),
@@ -260,10 +242,7 @@ describe('createNotifier', () => {
   function envFor(fixture: Fixture) {
     return {
       WAYFORGE_UPDATE_CHECK: '1',
-      WAYFORGE_NOTIFIER_TEST: '1',
-      WAYFORGE_RELEASE_ROOT: RELEASE_ROOT,
       WAYFORGE_INSTALL_DIR: fixture.prefix,
-      WAYFORGE_NOTIFIER_CACHE: fixture.cachePath,
       LOCALAPPDATA: fixture.dir,
       XDG_CACHE_HOME: fixture.dir,
     }
@@ -281,20 +260,6 @@ describe('createNotifier', () => {
     }
   }
 
-  async function enabledFixture(extra: FixtureOptions = {}) {
-    const { version = '1.0.2', fetchImpl = redirectFetch('v1.0.3'), ...overrides } = extra
-    const dir = await makeTempDir()
-    const prefix = await makeTempDir()
-    const cachePath = path.join(dir, 'update-notifier.json')
-    if (version !== null) await writeVersionFile(prefix, version)
-    const client = (overrides.client as ReturnType<typeof makeClient> | undefined) ?? makeClient()
-    vi.stubGlobal('fetch', fetchImpl)
-    const notifier = createNotifier(
-      notifierOptions({ dir, prefix, cachePath }, { ...overrides, client }),
-    )
-    return { dir, prefix, cachePath, client, notifier, fetchMock: fetchImpl }
-  }
-
   function notifierFor(
     fixture: Fixture,
     extra: { client?: unknown; env?: Record<string, string>; fetchImpl?: typeof fetch } = {},
@@ -302,6 +267,19 @@ describe('createNotifier', () => {
     const { fetchImpl, ...options } = extra
     if (fetchImpl) vi.stubGlobal('fetch', fetchImpl)
     return createNotifier(notifierOptions(fixture, options))
+  }
+
+  async function enabledFixture(extra: FixtureOptions = {}) {
+    const { version = '1.0.2', fetchImpl = redirectFetch('v1.0.3'), ...overrides } = extra
+    const dir = await makeTempDir()
+    const prefix = await makeTempDir()
+    const cachePath = path.join(dir, 'wayforge', 'update-notifier.json')
+    await mkdir(path.dirname(cachePath), { recursive: true })
+    if (version !== null) await writeVersionFile(prefix, version)
+    const client = (overrides.client as ReturnType<typeof makeClient> | undefined) ?? makeClient()
+    const fixture = { dir, prefix, cachePath }
+    const notifier = notifierFor(fixture, { ...overrides, client, fetchImpl })
+    return { ...fixture, client, notifier, fetchMock: fetchImpl }
   }
 
   it('does nothing when the gate is disabled (no cache file, no fetch, no toast)', async () => {
@@ -328,8 +306,12 @@ describe('createNotifier', () => {
   )
 
   it('shows one toast with the exact message and variant info for a newer version', async () => {
-    const { client, notifier } = await enabledFixture()
+    const { client, notifier, fetchMock } = await enabledFixture()
     await notifier.checkAndNotify()
+    expect(fetchMock).toHaveBeenCalledWith(
+      PROD_LOOKUP_URL,
+      expect.objectContaining({ redirect: 'manual' }),
+    )
     expect(client.tui.showToast).toHaveBeenCalledTimes(1)
     expect(client.tui.showToast).toHaveBeenCalledWith(EXPECTED_TOAST)
   })
@@ -367,7 +349,7 @@ describe('createNotifier', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(client2.tui.showToast).not.toHaveBeenCalled()
 
-    // Stale cache: fetch called once against the test release root.
+    // Stale cache: fetch called once against the production release root.
     const stale = await readCacheFile(fixture.cachePath)
     stale.lastChecked = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
     stale.notifiedVersion = null
@@ -377,7 +359,7 @@ describe('createNotifier', () => {
     await notifier3.checkAndNotify()
     expect(fetchMock3).toHaveBeenCalledTimes(1)
     expect(fetchMock3).toHaveBeenCalledWith(
-      LOOKUP_URL,
+      PROD_LOOKUP_URL,
       expect.objectContaining({ redirect: 'manual' }),
     )
   })
@@ -466,53 +448,6 @@ describe('createNotifier', () => {
     expect(client.tui.showToast).toHaveBeenCalledTimes(1)
   })
 
-  it('uses WAYFORGE_VERSION over the VERSION file in test mode', async () => {
-    const { client, notifier } = await enabledFixture({
-      version: null,
-      env: { WAYFORGE_VERSION: '1.0.2' },
-    })
-    const result = await notifier.checkAndNotify()
-    expect(result).toMatchObject({ notified: true })
-    expect(client.tui.showToast).toHaveBeenCalledTimes(1)
-  })
-
-  it('ignores WAYFORGE_VERSION without the test flag and uses the VERSION file', async () => {
-    const { client, notifier } = await enabledFixture({
-      env: { WAYFORGE_NOTIFIER_TEST: '', WAYFORGE_VERSION: '9.9.9' },
-    })
-    const result = await notifier.checkAndNotify()
-    expect(result).toMatchObject({ notified: true })
-    // The installed version comes from the VERSION file, not the env seam.
-    expect(client.tui.showToast).toHaveBeenCalledWith({
-      body: expect.objectContaining({
-        message: expect.stringContaining('(installed v1.0.2)'),
-      }),
-    })
-  })
-
-  it('no-ops on an invalid test-mode WAYFORGE_VERSION', async () => {
-    const fetchMock = redirectFetch('v1.0.3')
-    const { client, notifier } = await enabledFixture({
-      version: null,
-      env: { WAYFORGE_VERSION: 'garbage' },
-      fetchImpl: fetchMock,
-    })
-    expectNoOp(await notifier.checkAndNotify(), fetchMock, client)
-  })
-
-  it('ignores WAYFORGE_RELEASE_ROOT in production and uses the constant root', async () => {
-    const fetchMock = redirectFetch('v1.0.3')
-    const { client, notifier } = await enabledFixture({
-      // Gate enabled but no WAYFORGE_NOTIFIER_TEST: the override is ignored.
-      env: { WAYFORGE_NOTIFIER_TEST: '' },
-      fetchImpl: fetchMock,
-    })
-    const result = await notifier.checkAndNotify()
-    expect(result).toMatchObject({ checked: true, notified: true })
-    expect(fetchMock).toHaveBeenCalledWith(PROD_LOOKUP_URL, expect.anything())
-    expect(client.tui.showToast).toHaveBeenCalledTimes(1)
-  })
-
   it('sends a constant User-Agent with no installed version', async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       expect((init?.headers as Record<string, string>)['User-Agent']).toBe(
@@ -586,14 +521,20 @@ describe('entrypoints', () => {
     vi.unstubAllGlobals()
   })
 
-  async function entrypointEnv() {
-    const dir = await makeTempDir()
+  /**
+   * Real-fs end-to-end env: the VERSION file and the cache (with a missing
+   * parent directory) are exercised exactly as in a real session.
+   */
+  async function pluginEnv() {
+    const prefix = await makeTempDir()
+    await writeVersionFile(prefix, '1.0.2')
+    const cacheDir = await makeTempDir()
+    const cachePath = path.join(cacheDir, 'wayforge', 'update-notifier.json')
     vi.stubEnv('WAYFORGE_UPDATE_CHECK', '1')
-    vi.stubEnv('WAYFORGE_NOTIFIER_TEST', '1')
-    vi.stubEnv('WAYFORGE_VERSION', '1.0.2')
-    vi.stubEnv('WAYFORGE_RELEASE_ROOT', RELEASE_ROOT)
-    vi.stubEnv('WAYFORGE_NOTIFIER_CACHE', path.join(dir, 'update-notifier.json'))
-    return dir
+    vi.stubEnv('WAYFORGE_INSTALL_DIR', prefix)
+    vi.stubEnv('LOCALAPPDATA', cacheDir)
+    vi.stubEnv('XDG_CACHE_HOME', cacheDir)
+    return cachePath
   }
 
   async function expectToastAfterSession(
@@ -609,7 +550,7 @@ describe('entrypoints', () => {
   }
 
   it('OpenCode server() returns an event hook and toasts on session.created', async () => {
-    await entrypointEnv()
+    await pluginEnv()
     const fetchMock = redirectFetch('v1.0.3')
     vi.stubGlobal('fetch', fetchMock)
     const client = makeClient()
@@ -620,7 +561,7 @@ describe('entrypoints', () => {
   })
 
   it('OpenCode event hook ignores non-session.created events', async () => {
-    await entrypointEnv()
+    await pluginEnv()
     const fetchMock = redirectFetch('v1.0.3')
     vi.stubGlobal('fetch', fetchMock)
     const client = makeClient()
@@ -632,7 +573,7 @@ describe('entrypoints', () => {
   })
 
   it('OpenCode event hook returns before the fetch resolves (fire-and-forget)', async () => {
-    await entrypointEnv()
+    await pluginEnv()
     const { fetchImpl, fetchEntered, release } = gatedFetch()
     vi.stubGlobal('fetch', fetchImpl)
     const client = makeClient()
@@ -651,7 +592,7 @@ describe('entrypoints', () => {
   })
 
   it('Kilo default export has id and server, and its event hook calls the shared core', async () => {
-    await entrypointEnv()
+    await pluginEnv()
     const fetchMock = redirectFetch('v1.0.3')
     vi.stubGlobal('fetch', fetchMock)
     const client = makeClient()
@@ -664,7 +605,7 @@ describe('entrypoints', () => {
   })
 
   it('Kilo event hook respects the disabled gate', async () => {
-    await entrypointEnv()
+    await pluginEnv()
     vi.stubEnv('WAYFORGE_UPDATE_CHECK', '0')
     const fetchMock = redirectFetch('v1.0.3')
     vi.stubGlobal('fetch', fetchMock)
@@ -676,24 +617,6 @@ describe('entrypoints', () => {
     expect(client.tui.showToast).not.toHaveBeenCalled()
   })
 
-  /**
-   * Real-fs end-to-end: no injected fs primitives, no WAYFORGE_VERSION —
-   * the VERSION file and the cache (with a missing parent directory) are
-   * exercised exactly as in a real session.
-   */
-  async function realFsEnv() {
-    const prefix = await makeTempDir()
-    await writeVersionFile(prefix, '1.0.2')
-    const cacheDir = await makeTempDir()
-    const cachePath = path.join(cacheDir, 'not-created-yet', 'wayforge', 'update-notifier.json')
-    vi.stubEnv('WAYFORGE_UPDATE_CHECK', '1')
-    vi.stubEnv('WAYFORGE_NOTIFIER_TEST', '1')
-    vi.stubEnv('WAYFORGE_INSTALL_DIR', prefix)
-    vi.stubEnv('WAYFORGE_RELEASE_ROOT', RELEASE_ROOT)
-    vi.stubEnv('WAYFORGE_NOTIFIER_CACHE', cachePath)
-    return cachePath
-  }
-
   const entrypoints = [
     { name: 'OpenCode', load: opencodeServer },
     { name: 'Kilo', load: (ctx: unknown) => kiloPlugin.server(ctx) },
@@ -702,7 +625,7 @@ describe('entrypoints', () => {
   it.each(entrypoints)(
     '$name entrypoint works with real fs: reads VERSION, creates cache dir, persists notifiedVersion',
     async ({ load }) => {
-      const cachePath = await realFsEnv()
+      const cachePath = await pluginEnv()
       const fetchMock = redirectFetch('v1.0.3')
       vi.stubGlobal('fetch', fetchMock)
       const client = makeClient()

@@ -18,7 +18,7 @@ import {
 const SCHEMA_VERSION = 1;
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 5000;
-/** Production release root is a constant; no env override outside tests. */
+/** Release root is a constant (ADR-0050). */
 const RELEASE_ROOT = "https://github.com/Macacoders/wayforge/releases";
 const RELEASE_TAG_PATH = "/Macacoders/wayforge/releases/tag/";
 const USER_AGENT = "wayforge-update-notifier";
@@ -35,17 +35,15 @@ export function parseSemver(value) {
   };
 }
 
-function compareVersions(a, b) {
-  return (
-    a.major - b.major || a.minor - b.minor || a.patch - b.patch
-  );
-}
-
 export function isNewer(current, candidate) {
   const currentParsed = parseSemver(current);
   const candidateParsed = parseSemver(candidate);
   if (!currentParsed || !candidateParsed) return false;
-  return compareVersions(candidateParsed, currentParsed) > 0;
+  return (
+    (candidateParsed.major - currentParsed.major ||
+      candidateParsed.minor - currentParsed.minor ||
+      candidateParsed.patch - currentParsed.patch) > 0
+  );
 }
 
 /**
@@ -58,15 +56,6 @@ export function isUpdateCheckEnabled(env) {
   if (typeof value !== "string") return false;
   const trimmed = value.trim().toLowerCase();
   return trimmed === "1" || trimmed === "true";
-}
-
-/**
- * Test-only seam gate: `WAYFORGE_RELEASE_ROOT`, `WAYFORGE_NOTIFIER_CACHE`,
- * and `WAYFORGE_VERSION` are honored only when `WAYFORGE_NOTIFIER_TEST=1`.
- * In production they are ignored (ADR-0050).
- */
-function isNotifierTestMode(env) {
-  return env?.WAYFORGE_NOTIFIER_TEST === "1";
 }
 
 function localAppDataDir(env) {
@@ -91,18 +80,10 @@ export function resolveInstallPrefix(env, platform = process.platform) {
 }
 
 /**
- * Installed version: `WAYFORGE_VERSION` overrides — but only in test mode
- * (`WAYFORGE_NOTIFIER_TEST=1`) and only when it parses as semver (invalid
- * values no-op like an unparseable VERSION file) — otherwise
- * `<prefix>/share/wayforge/VERSION`. Missing or unparseable returns null so
- * callers can no-op.
+ * Installed version comes from `<prefix>/share/wayforge/VERSION`. Missing or
+ * unparseable returns null so callers can no-op.
  */
-async function resolveInstalledVersion(env, prefix) {
-  const fromEnv = isNotifierTestMode(env) ? env?.WAYFORGE_VERSION : undefined;
-  if (fromEnv && fromEnv.trim() !== "") {
-    const trimmed = fromEnv.trim();
-    return parseSemver(trimmed) ? trimmed : null;
-  }
+async function resolveInstalledVersion(prefix) {
   if (!prefix) return null;
   try {
     const raw = await readFile(path.join(prefix, "share", "wayforge", "VERSION"), "utf8");
@@ -115,15 +96,10 @@ async function resolveInstalledVersion(env, prefix) {
 }
 
 /**
- * Cache path: `WAYFORGE_NOTIFIER_CACHE` when set in test mode
- * (`WAYFORGE_NOTIFIER_TEST=1`; test/manual seam), otherwise
- * `<user cache>/wayforge/update-notifier.json`.
+ * Cache path: `<user cache>/wayforge/update-notifier.json` — `%LOCALAPPDATA%`
+ * on Windows, `${XDG_CACHE_HOME:-~/.cache}` on Unix.
  */
 export function resolveCachePath(env, platform = process.platform) {
-  const override = isNotifierTestMode(env) ? env?.WAYFORGE_NOTIFIER_CACHE : undefined;
-  if (override && override.trim() !== "") {
-    return path.resolve(override.trim());
-  }
   if (platform === "win32") {
     return path.join(localAppDataDir(env), "wayforge", "update-notifier.json");
   }
@@ -177,16 +153,6 @@ export async function writeCache(filePath, cache) {
   }
 }
 
-/** Production release root is a constant; `WAYFORGE_RELEASE_ROOT` is honored
- * only in test mode (`WAYFORGE_NOTIFIER_TEST=1`). */
-function resolveReleaseRoot(env) {
-  const override = isNotifierTestMode(env) ? env?.WAYFORGE_RELEASE_ROOT : undefined;
-  if (override && override.trim() !== "") {
-    return override.trim().replace(/\/+$/, "");
-  }
-  return RELEASE_ROOT;
-}
-
 /**
  * The redirect must land on the wayforge releases tag page on github.com over
  * HTTPS; anything else is rejected so a compromised or hostile redirect can
@@ -218,8 +184,8 @@ async function cancelBody(response) {
  * body off the wire; the tag lives in the Location header. The User-Agent is
  * a constant — the installed version is never sent to the server.
  */
-async function resolveLatestVersion({ releaseRoot }) {
-  const requestUrl = `${releaseRoot}/latest`;
+async function resolveLatestVersion() {
+  const requestUrl = `${RELEASE_ROOT}/latest`;
   const response = await globalThis.fetch(requestUrl, {
     redirect: "manual",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -265,7 +231,7 @@ export function createNotifier(options = {}) {
     }
 
     const prefix = resolveInstallPrefix(env);
-    const current = await resolveInstalledVersion(env, prefix);
+    const current = await resolveInstalledVersion(prefix);
     if (!current) {
       return { checked: false, updateAvailable: false, notified: false };
     }
@@ -285,9 +251,7 @@ export function createNotifier(options = {}) {
     } else {
       fetched = true;
       try {
-        latestVersion = await resolveLatestVersion({
-          releaseRoot: resolveReleaseRoot(env),
-        });
+        latestVersion = await resolveLatestVersion();
       } catch {
         latestVersion = null;
       }
