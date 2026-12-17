@@ -1,464 +1,371 @@
 ---
 status: planned
 created: 2026-10-22
-updated: 2026-11-02
+updated: 2026-12-17
 task: 0/7
 sequence: B
 issue: 279
 parent_issue: 226
 depends_on: 2026-11-02_141731-issue-226-plan-a-opencode-v2-foundation.md
-deferred_until: Plan A lands
 required_gates:
   architect_review: true
   memory_update: true
 ---
 
-# OpenCode V2 migration (Plan B, deferred) — Issue #226
+# OpenCode V2 migration (Plan B) - Issue #226
 
-**Tracking:** GitHub issue #279, child of #226. Blocked until Plan A (#278) lands and this outline is re-planned.
+**Tracking:** GitHub issue #279, child of #226. Re-planned 2026-12-17 from `develop` at `b502290` after Plan A (#278) merged. This document supersedes the deferred outline at the same path on branch `feature/issue-279-opencode-v2-migration` (commit `fd3a586`); replace that branch's outline with this file when continuing.
 
-> **Deferred. Do not implement Plan B yet.**
-> Plan A (`docs/ai/plans/2026-11-02_141731-issue-226-plan-a-opencode-v2-foundation.md`) must land first. This document preserves the verified context, the agreed migration decisions, and the seven-task scope. It is **not** an executable task plan yet: the seven tasks below are an outline to be expanded into bite-sized tasks after Plan A is merged and re-verified.
+**Goal:** Make `--runtime opencode` emit native OpenCode 2.x configuration and plugin entrypoints into the post-#227 `.agents/` layout, while `--runtime kilocode` keeps emitting the V1-shaped artifacts Kilo Code 1.x accepts and `--runtime claude` stays unchanged. The Plan A OpenCode 2.x preflight already rejects an unsupported OpenCode major before mutation.
 
-**Goal:** Make `--runtime opencode` emit native OpenCode 2.x artifacts into the post-#227 `.agents/` layout while `--runtime kilocode` keeps emitting the V1-shaped artifacts that Kilo Code 1.x accepts, and reject an unsupported OpenCode version before any install mutation.
-
-**Architecture:** Consume the `RuntimeShape` descriptor added by Plan A (`cli/src/lib/layout.ts`) instead of hardcoded `runtime === 'opencode'` conditionals. Plan B changes config emission, permission rendering, plugin entrypoints, and install/update wiring; Plan A already supplies the descriptor, the version gate, the offline schema harness, and the runtime-aware stale-config rule. Kilo Code stays on the V1 shape because its current runtime and plugin API are V1.
+**Architecture:** Consume the Plan A `RuntimeShape` descriptor (`cli/src/lib/layout.ts`) instead of hardcoded `runtime === 'opencode'` conditionals. `config-gen.ts` emits native V2 top-level keys, transforms the shared provider/model/agent fragments into V2 shapes for `opencode`, keeps V1 output for `kilocode`, and validates every OpenCode sample against the refreshed vendored V2 schema. The shared `.agents/agents/*.md` tree stays single-source: each agent carries both the V1 `permission:` map (Kilo) and the ordered V2 `permissions:` list (OpenCode, which reads a file containing `permissions` as V2). Plugin packages keep their V1 entrypoints and add V2 entrypoints plus `package.json` `exports`; install refresh switches to `isRuntimeConfigStale(runtime, file)`. No per-runtime materialization of `.agents/` is introduced.
 
 **Tech Stack:** TypeScript, Node.js >= 18, Commander, fs-extra, vitest, `ajv` 8 (draft 2020-12) as a CLI dev dependency, `make check`.
 
-**Scope classification:** `multi-task` (seven tasks). When this outline is expanded, 6-8 tasks require explicit user confirmation of the task budget under the `plan` skill before implementation handoff.
+**Scope classification:** `multi-task`
 
-## Why this is a separate plan
+**Task budget rationale:** Seven tasks. The outcomes are independently reviewable: native config generation + schema refresh, shared agent frontmatter/permissions, three plugin-entrypoint slices (ponytail, token-counter, session-tracker + wayforge-update + validation), install/refresh integration, and ADR/docs. Seven is within the 6-8 range; the user confirmed the seven-task budget on 2026-12-17 (plan skill and issue #279 re-plan trigger satisfied).
 
-Plan A is deliberately emission-neutral. It adds a descriptor, a version preflight, a schema fixture/harness, and an unwired stale-config function without changing any generated artifact. Plan B is the migration: it changes the config key names, permission frontmatter, plugin entrypoints, and install/update flow.
+## Re-plan verification (2026-12-17)
 
-Splitting them avoids an unstable intermediate release. A native V2 `opencode.jsonc` that names `./.agents/plugins/...` directories is only valid once the V2 plugin entrypoints and package `exports` exist. Plan A can land and ship safely while generation still emits the current V1 shape; Plan B then flips emission, runtime behavior, and the documentation together.
+Verified against `develop` at `b502290` (Plan A merge #280); working tree clean; `make check` green (26 test files, 586 passed / 13 skipped; typecheck, ESLint, Prettier, plugin syntax, jscpd 4.46% lines / 5.64% tokens).
 
-## Kilo Code impact
+### Plan A handoff contract (satisfied with recorded debt)
 
-"V2" in this plan means OpenCode 2.x only. Kilo Code V2 has not shipped at the time of planning; Plan B keeps Kilo on its current V1 contract.
+- `cli/src/lib/layout.ts` exports `RuntimeShape`, `RUNTIME_SHAPES`, `schemaUrlFor`, `pluginEntriesFor`, `configFileFor`, `RUNTIMES = ['opencode', 'kilocode', 'claude']`. `RUNTIME_SHAPES.opencode.keys` is plural (`agents`/`providers`/`plugins`/`permissions`); `RUNTIME_SHAPES.kilocode.keys` is singular. `pluginEntries` has four entries per config runtime: ponytail, session-tracker, token-counter, and wayforge-update (added after #274 merged). `minimumOpenCodeMajor` is 2 for opencode, undefined for kilocode.
+- `cli/src/lib/runtime-version.ts` exports `detectOpenCodeVersion` / `assertRuntimeSupported`; the gate is wired in `doInstall` before `initManagedManifest` and applies only to `opencode`.
+- `cli/tests/fixtures/opencode-v2-config.schema.json`, `cli/tests/fixtures/README.md`, `cli/tests/helpers/schema.ts` exist; `ajv ^8.20.0` is a CLI dev dependency. The fixture is date-stamped 2026-11-02.
+- `cli/src/lib/config-gen.ts` exports `isRuntimeConfigStale(runtime, file)` unwired; `isLayoutStaleConfig` still drives refresh.
+- Known Plan A follow-ups this plan must resolve: `hasExactKey` is content-wide and can match nested keys/values (the V2 schema itself has a nested `permission` in `AgentConfig`); `cli/src/lib/manifest.ts` hardcodes `opencode.jsonc`/`kilo.jsonc` outside the descriptor; the schema fixture drifted upstream; `isRuntimeConfigStale` duplicates layout checks and should share scoping.
 
-- `kilocode` keeps singular config keys, the `https://app.kilo.ai/config.json` schema, `"skills": ["./.agents/skills"]`, and file-based `"plugin"` entries. Only `opencode` changes shape.
-- The Kilo V1 output gets a snapshot/equality test so the OpenCode migration cannot drift it.
-- Kilo keeps the V1 `permission:` map. The ordered `{ action, resource, effect }` list is OpenCode-only.
-- `.kilo/agents` and `.kilo/commands` pointers are unchanged from #253.
-- Plugin packages keep `main` for V1; the new `exports` field is for OpenCode V2 directory resolution. Kilo config names the V1 file directly, so `exports` should be inert, but a Kilo 7.8.x human smoke test is required.
-- Two accepted Kilo-visible changes: every shipped plugin is now listed explicitly (fixing the loss of `.opencode/plugins/` auto-discovery), and `temperature: 0.1` is removed from the shared `code.md`.
-- Kilo V2 migration is tracked by issue #277 and in `docs/ai/plans/2026-11-02_142844-kilo-code-v2-migration.md`; it is blocked until Kilo ships V2.
+### Newer repository state since the outline
 
-## Revision history
+- `#274` merged before Plan A: `base/plugins/wayforge-update/**` ships, but only `ponytail` is registered in generated configs. `#273` (install-time plugin selection, open, `status:doing`) owns `--plugins`, default `ponytail`, and preservation of existing selections; it is not implemented (`cli/src/lib/plugins.ts` does not exist). `opencode.jsonc`/`kilo.jsonc` currently register only `./.agents/plugins/ponytail/ponytail.mjs` (`PLUGIN_ENTRY`).
+- `#293` merged: `claude` is a supported projection runtime (`cli/src/lib/claude.ts`, `.claude/**` + `CLAUDE.md`), has no generated config file, and must remain untouched. `permissions.ts` also feeds `parseAgentPermissions` to the Claude projection.
+- `#255` is still open/deferred (branch `feature/issue-231-proportionate-workflow`, not merged). Agent set is the six current agents; no `reviewer`; permissions renderer must remain agent-list driven.
+- ADR numbering moved: ADR-0048 is Claude Code projection, ADR-0049 is the laberit -> openai-compatible rename, ADR-0050 is the runtime update notifier. **Plan B uses ADR-0051**.
+- Upstream versions re-checked 2026-12-17: `@opencode/cli` 2.6.1, `@opencode/plugin` 2.6.2, `opencode-ai` 1.19.6. CI sets `WAYFORGE_OPENCODE_VERSION=2.6.1`. Local workstation `opencode --version` is 1.19.6 (requires the env override), `kilo --version` is 7.3.8, npm `@kilocode/cli` latest is 7.9.0, and the compatibility matrix verifies Kilo 7.8.17. Human validation targets are OpenCode 2.6.1 and Kilo 7.8.17/7.9.0.
+- **Kilo Code V2 status (re-checked 2026-12-17):** a **Kilo V2 preview exists**, but no stable V2 release does. `@kilocode/cli` `latest` is 7.9.0 (`rc` 7.9.3), and its V1 line remains current. The preview is published under the `kilo-v2` dist-tag as `0.0.0-v2-393` (published 2026-12-15, separate `kilo2` binary; `0.0.0-v2-*` builds since 2026-10-28), and repo branch `kilo-v2` exists. `@kilocode/plugin` has no V2 tag/release, GitHub releases list no V2 release, and no stable V2 docs/contract were found; issue #277 remains blocked on its stable-release trigger and this plan keeps Kilo on V1.
+- Live `https://opencode.ai/config.json` fetched 2026-12-17 is 81,621 bytes with 51 top-level properties; the vendored fixture is 71,236 bytes with 49. Drift: new top-level `automations` and `identities`. The fixture needs a refresh before use.
+- The V2 schema accepts V1 provider syntax only under the singular `provider` alias. Under native `providers`, `Config.ProviderEncoded` rejects `npm`, `options`, model `id`, and model `options` (`additionalProperties: false`). The existing `base/config/providers/*.jsonc` fragments are V1-shaped, so native V2 config generation must translate provider/model entries, not only the top-level key.
+- V2 agent files: "V1 agent frontmatter is deprecated but still translated automatically. Each file is read as one format. A file that uses any of `permissions`, `request`, `system`, or `disabled` is read as V2, and V1 fields in it, such as `tools`, `permission`, or `temperature`, are ignored with a warning." This is the basis for the dual-block decision below.
+- `#279` currently has `status:doing` and `status:blocked`; its body still says pending re-plan, references ADR-0049, and targets OpenCode 2.2.5. The 2026-12-17 decisions below are confirmed; a maintainer should remove `status:blocked` and refresh the issue body (the planner cannot mutate work items).
 
-- **2026-10-27:** the plan moved off `.opencode/**` output and `base/opencode/**` source paths because PR #253 (Issue #227) moved every installed artifact to `.agents/**` and flattened the source tree to `base/**`. The old plugin shape `{"package": "./.../ponytail.v2.mjs"}` was rejected because V2 requires a local plugin entry to name a directory, not a file.
-- **2026-11-02:** re-checked against `develop` at `fcb46d4`. #227 and #248 are merged (`8589948`, `ce40dbf`); #231/#255 is deferred by maintainer decision; `@opencode/cli` and `@opencode/plugin` are 2.2.5 and `opencode-ai` is 1.19.5; the local `opencode --version` is 1.19.5; PR #274 (#239) adds a fourth plugin conditionally; the five-step plan contract remains because #255 has not landed.
-- **2026-11-02 (this revision):** split Issue #226 into Plan A (foundation, active) and Plan B (migration, deferred). The verified context below is unchanged; only the delivery sequencing changed.
+### Confirmed decisions (2026-12-17)
 
-## Sequencing decisions and required gates
+1. **D1 — Plugin registration (#273):** confirmed. Keep the default registration at `ponytail` only during Plan B; `#273` owns `--plugins` selection and will complete multi-plugin activation. Add V2 entrypoints/exports for all four shipped plugins so `#273` can select any of them, but do not register session-tracker, token-counter, or wayforge-update by default.
+2. **D2 — Shared `.agents/agents` frontmatter:** confirmed. Emit both blocks in each installed agent file — the V1 `permission:` map (Kilo V1) and the ordered V2 `permissions:` list (OpenCode reads the file as V2). The human Kilo 7.8.x/7.9.0 check that the unknown `permissions` key is ignored remains required; OpenCode V2 will log a deprecation warning for the ignored V1 `permission` field.
+3. **D3 — Task budget:** confirmed. Seven tasks are approved.
 
-1. **Sequencing decision (2026-11-02): #226 lands before #255.** #227 and #248 are closed and #253/#254 are merged. #231 remains open, but the maintainer has deferred #255 so it does not block this plan. Do not wait for #255. The `status:blocked` label should be removed; the GitHub dependency list already omits #231.
-2. **Implementation order.** #253 and #254 are on `develop`; the branch already contains them. Plan A lands first. After Plan A merges, re-plan and implement Plan B. After #226 merges, #255 rebases onto the result and adapts its agent-set, permission-fixture, and plan-format changes. Do not resolve future conflicts by reintroducing `.opencode` paths; #255's plan-format changes apply after its rebase.
-3. **Kilo Code routing is resolved by #253, not by this issue.** #253 adds `.kilo/agents` and `.kilo/commands` pointers and points the Kilo plugin/skills config at `.agents/**`, verified against Kilo 7.8.17. This issue therefore does not reopen the `.kilo/**` output-root work. If #253 is rejected, #226 must either absorb that routing fix or remain blocked; that is a maintainer decision.
-4. **Plugin strategy: separate V1 and V2 entrypoints plus a directory-resolvable package.** V2 config entries must name plugin directories. Each plugin package keeps `main` for V1 and adds `exports` for V2. The alternative "one module exports both `Plugin.define` and `server`" is rejected because it forces V1 hosts to resolve `@opencode/plugin` at module load.
-5. **Integration coverage is vitest, not `run.sh`.** #253 deletes `cli/tests/integration/run.sh` and removes `check-integration`; #254 also rewrites that script. This plan extends the #253 helper (`cli/tests/helpers/install.ts`) and adds a vitest integration test under `cli/tests/integration/`. Do not resurrect the legacy comparison harness.
-6. **Version is a release-scheduling decision, not a code dependency.** `VERSION` is `1.0.2` on `develop`, `main`, and the working tree. No open PR bumps it to `1.1.0`; #254's `VERSION` diff removes a trailing newline only. If maintainers intend #227 + #226 to ship together as `1.1.0`, #226 must land before release prep updates `VERSION`, `CHANGELOG.md`, and the tag. Otherwise it ships in the next minor. Do not gate implementation on a `VERSION` value; the only version gate in code is the OpenCode major gate.
-7. **Architect review is required before implementation.** It must accept (a) V2-only for `--runtime opencode`, (b) the OpenCode major preflight, (c) the plugin directory + `exports` layout, (d) the `.agents` config paths, and (e) the shape-stale regeneration rule. If the architect rejects the `.agents` pointer approach, re-plan after #253.
-8. **Human validation is required before closure.** Unit and vitest checks cannot prove runtime discovery through symlink/junction pointers or plugin loading. Required: OpenCode `@opencode/cli@2.2.5` on one host (agents, commands, skills, the shipped plugin set) and Kilo `7.8.x` on one host (V1 shape still loads).
+### Required gates and external sequencing
 
-## Plan A handoff contract
+- `architect_review: true` before implementation: confirm (a) native V2 provider/model shape translation, (b) the confirmed dual frontmatter, (c) plugin entrypoint/exports layout, (d) stale-config regeneration rule, (e) Claude runtime isolation, (f) ADR-0051 replaces ADR-0049 references and amends ADR-0046's shared-tree guidance if needed.
+- `memory_update: true`: ADR-0051, architecture, compatibility matrix, README, CHANGELOG, and the month log at closure.
+- Human validation is required before closure (owners: `human`): OpenCode 2.6.1 and Kilo 7.8.17/7.9.0 runtime checks in Task 6/7. Automated tests use `WAYFORGE_OPENCODE_VERSION=2.6.1`; do not depend on the host binary being V2.
+- `#255` remains deferred; do not wait for it. `#273` overlapping work: D1 keeps default `ponytail`; if #273 lands first, rebase Task 1's plugin emission onto its selection resolver and preserve its default output.
+- Unit/integration validation owners are `agent`; the host runtime click-through protocol in Task 6 is `human`.
 
-Plan B assumes Plan A has landed with these exports and behaviors:
+## Tasks
 
-| Plan A artifact | What Plan B relies on |
-|---|---|
-| `cli/src/lib/layout.ts` — `RuntimeShape`, `RUNTIME_SHAPES`, `schemaUrlFor`, `pluginEntriesFor` | Config generation and install/update read shape data from one place |
-| `RUNTIME_SHAPES.opencode.keys` = `agents` / `providers` / `plugins` / `permissions` | Native V2 key emission |
-| `RUNTIME_SHAPES.opencode.pluginEntries` = three plugin directories (four if #274 merged) | V2 `plugins` array |
-| `RUNTIME_SHAPES.opencode.minimumOpenCodeMajor` = 2 | Version gate already wired |
-| `cli/src/lib/runtime-version.ts` — `assertRuntimeSupported` | No further gate work in Plan B |
-| `cli/tests/fixtures/opencode-v2-config.schema.json` + `cli/tests/helpers/schema.ts` | Validate every generated V2 config sample offline |
-| `cli/src/lib/config-gen.ts` — `isRuntimeConfigStale(runtime, file)` | Wire into install/update after V2 emission lands |
-| `PLUGIN_ENTRY` still the ponytail V1 file entry | Existing V1 output remains until Plan B changes it |
+### Task 1: Refresh the V2 schema fixture and generate native OpenCode V2 config
 
-If any of these differ when Plan B is re-planned, update this document before expanding tasks. In particular, `isRuntimeConfigStale` must not be wired into install until Plan B Task 1 changes emission; otherwise a refresh regenerates the current V1 shape and immediately classifies it stale, breaking idempotency.
-
-## Verified context (2026-10-27; versions re-checked 2026-11-02)
-
-### Upstream
-
-- OpenCode V2 ships as `@opencode/cli@2.2.5` (latest at verification); the V1 line ships as `opencode-ai@1.19.5`. The V2 plugin SDK is `@opencode/plugin@2.2.5`. The local workstation has `opencode --version` = `1.19.5`, so local installs must set `WAYFORGE_OPENCODE_VERSION` or install the V2 CLI.
-- V2 docs: <https://opencode.ai/v2/docs/>. Relevant pages: `config`, `agents`, `commands`, `skills`, `permissions`, `plugins`, `build/plugins`, `build/plugins/migrate-v1`.
-- V2 native top-level keys: `agents`, `providers`, `plugins`, `permissions`, `commands`, `skills`. The V2 schema still accepts the V1 singular keys as deprecated aliases, so **schema acceptance alone cannot prove the native shape**. Tests must assert key presence/absence explicitly.
-- V2 `enabled_providers` and `small_model` remain accepted but are marked `deprecated: true` in the live schema. They are used today; removing/replacing them is out of scope.
-- V2 permission rules are `{ action, resource, effect }`, last match wins. `bash` becomes `shell`; `task` becomes `subagent`; `permission` becomes `permissions`.
-- V2 agent frontmatter rejects `temperature`, `top_p`, `prompt`, `permission`, `tools`, `disable`, and `maxSteps`. `mode: primary|subagent|all` remains valid; `steps` replaces `maxSteps`.
-- V2 plugin implementations do not run in the V1 shape. A V2 plugin default-exports `Plugin.define({ id, setup(ctx) })`; V1 exports `server()`.
-- **V2 local plugin entries must name directories.** A configured local path that names a single file is skipped. A local plugin directory with `package.json` `name` + `exports` loads through `exports`; without those, V2 falls back to root files named `server` (else `index`) with `.ts`/`.tsx`/`.js`.
-- V2 auto-discovers direct files and immediate package directories under `.opencode/plugins/`. It does **not** auto-discover `.agents/plugins/`. Therefore every shipped plugin must be listed in the V2 `plugins` array when the artifact tree is `.agents/`.
-- V2 discovers project skills from `.opencode/skills` and from compatibility paths `.claude/skills` and `.agents/skills`. Agents and commands are discovered only from `.opencode/agents` and `.opencode/commands` (plus legacy singular dirs), so the `.opencode` directory pointers from #253 are required for V2 as well as V1.
-- V2 reads V1 config by translating it in memory, but V1 cannot read native V2 keys. A stale V1-shaped `opencode.jsonc` can therefore appear to work while still pointing at a V1 plugin entry; the installer must regenerate it.
-- The live V2 schema is `https://opencode.ai/config.json` (66 KB at verification). Its only external `$ref` is `https://models.dev/model-schema.json#/$defs/Model` on `small_model` (382 KB). The Plan A fixture replaces that one ref with `{"type": "string"}` and documents the transform.
-
-### Repository facts after #253 (verified 2026-11-02)
-
-- `cli/src/lib/layout.ts` declares `ARTIFACT_ROOT = '.agents'`, `LEGACY_ARTIFACT_ROOT = '.opencode'`, `CONTENT_CATEGORIES`, `RUNTIME_POINTER_DIRS`, `CONFIG_FILES`, `RUNTIMES`, `PLUGIN_ENTRY`, `SKILLS_CONFIG_PATH`, `sourceDirFor`, `destRelFor`, `pointerPathsFor`, and `configFileFor`. Plan A replaces the private config table with `RUNTIME_SHAPES` and adds `schemaUrlFor`/`pluginEntriesFor`.
-- `cli/src/commands/install.ts` gates on Node, resolves the source, validates providers/models, builds `GenerateOptions`, calls `initManagedManifest`, and later `syncGeneratedOpenCodeJsonc`, `syncAgentsTreeWithPermissions`, category synchronization, and `ensureRuntimePointers`. Plan A inserts the OpenCode version preflight before `initManagedManifest`.
-- `cli/src/lib/config-gen.ts` still emits singular `"agent"`, `"provider"`, `"plugin"`, `"permission"` and now emits `"skills": ["./.agents/skills"]`. Plan A leaves emission unchanged and adds `isRuntimeConfigStale` without wiring it.
-- `cli/src/lib/permissions.ts` renders only the V1 `permission:` map. `install.ts` calls it for both runtimes. Plan B changes this.
-- `base/agents/code.md` still declares `temperature: 0.1` (also true in open PR #255). Plan B removes it.
-- `base/plugins/ponytail/package.json`, `session-tracker/package.json`, and `token-counter/package.json` declare only `main` and the V1 peer `@opencode-ai/plugin`. Open PR #274 would add a fourth plugin, `wayforge-update`, with V1 entrypoints only.
-- `cli/package.json` has no `ajv` today; Plan A adds it as a dev dependency with the schema fixture and harness.
-- #253 replaces the integration script with `cli/tests/helpers/install.ts` + `cli/tests/integration/install-layout.test.ts`; `Makefile` no longer has `check-integration`.
-- ADR numbers: ADR-0046 is added by #253, ADR-0047 exists, and ADR-0048 is claimed by both open PR #255 and open PR #274. Use **ADR-0049** for Plan B.
-- `VERSION` is `1.0.2`; no PR bumps it, although milestone 1.1.0 is open. GitHub records #226 `blockedBy` #247, #248, and #227 (all closed) and omits #231.
-
-### Plan A additions Plan B depends on
-
-- `RuntimeShape` / `RUNTIME_SHAPES` with `configFile`, `schemaUrl`, `keys`, `pluginEntries`, and `minimumOpenCodeMajor`.
-- `schemaUrlFor(runtime)` and `pluginEntriesFor(runtime)`.
-- `assertRuntimeSupported(runtime, opts?)` and the wired preflight in `doInstall`.
-- `cli/tests/fixtures/opencode-v2-config.schema.json`, `cli/tests/fixtures/README.md`, and `cli/tests/helpers/schema.ts`.
-- `isRuntimeConfigStale(runtime, file)` implemented and unit-tested but intentionally unwired.
-
-## Incoming work and impact
-
-PR state verified 2026-11-02. #253 and #254 have since merged; their rows record the planning-time impact. #255 remains open with a stale base, and #274 is new.
-
-| PR | Issue | What it changes | Impact on #226 | Blocking? |
-|---|---|---|---|---|
-| **#253** | #227 | `.opencode/**` -> `.agents/**`; flattens `base/opencode/**` -> `base/**`; adds `layout.ts`, `pointers.ts`, migration, `.kilo` pointers; adds `skills` config; deletes `run.sh`/`check-integration`; adds vitest install helper | Invalidates every path and test assumption in the previous plan; supplies the layout declaration this plan extends; resolves Kilo routing | **Merged** (`8589948`); prerequisite satisfied |
-| **#255** | #231 | Adds `reviewer` agent and config entries; changes `code.md`, `delivery`, `planner`, `research`, `troubleshooter`; adds `/deliver`, `/deliver-plan`, `delivery-policy`; adds `reviewer` and more denies to `agents.yml`; rewrites `plan` skill contract; claims ADR-0048 | Changes the agent set and permission fixtures; requires this plan to use a free ADR number | **Deferred** (2026-11-02). #226 lands first; #255 rebases and adapts afterward |
-| **#254** | #248 | Deletes `install/legacy/**`; rewrites `run.sh` to a TS-only smoke test; removes legacy-only tests; `VERSION` newline-only | Confirms `run.sh` is not a stable surface; no code overlap with #226 | **Merged** (`ce40dbf`); prerequisite satisfied |
-| **#274** | #239 | Adds `wayforge-update` plugin (OpenCode `server` export + Kilo descriptor); claims ADR-0048; installer installs it but does not register it | No runtime shape change. If merged before #226, the shipped plugin set becomes four and Plan B needs a V2 entrypoint for it | No (conditional scope) |
-| **#256** | #243 | Checksum verification in `install.sh` / `install.ps1` | None; release-installer security only | No |
-| **#257** | #234 | Plan closeout and `prclose` docs | None | No |
-| **#246** | #229 | Draft plan for installer convergence (`collectArtifactPlan`, content registry, drift policy) | No code yet. #226 should keep discovery/descriptor logic in `layout.ts` so the later convergence work does not have to undo it | No |
-| **#203** | #202 | `/help` command plus `metadata.workflow` on commands/skills; branch is currently `dirty` | Adds content files only; no runtime shape change | No |
-
-**Issue-dependency decision (2026-10-27; superseded 2026-11-02):** #227 and #248 are closed. The maintainer has deferred #255, so #231 is not a blocker and the `status:blocked` label should be removed. GitHub currently records #226 `blockedBy` #247, #248, and #227 - all closed - and omits #231, so no relationship change is needed. The planner cannot mutate work items; a maintainer must remove the label.
-
-## Resolved decisions
-
-1. **V2-only for `--runtime opencode`.** Native V2 artifacts. If the installed `opencode` major is `< 2`, install fails before mutation with an actionable message. V1 config translation is not a compatibility path.
-2. **Kilo Code stays V1-shaped.** `--runtime kilocode` keeps `agent`/`provider`/`plugin`/`permission`, the Kilo schema URL, and the `.kilo` pointers supplied by #253. No OpenCode version gate for kilocode.
-3. **Version detection.** Read `WAYFORGE_OPENCODE_VERSION` when set; otherwise run `opencode --version`. Missing or unparsable output logs a warning and assumes V2. Parsed major `< 2` fails. The env override is the offline/CI escape hatch. A leading `v` is accepted. Plan A implements and wires this gate; Plan B does not reopen it.
-4. **JSONC stays the output format.** The managed header remains. Schema validation is a test-time concern using the Plan A vendored V2 schema snapshot, not a runtime fetch.
-5. **One plugin package, two entrypoints.** Keep the V1 entrypoints and add V2 entrypoints that import `@opencode/plugin` and reuse the existing pure helpers. `package.json` keeps `main` for V1 and adds `exports["."]` for V2.
-6. **All shipped plugins are explicit in both runtime configs.** The #253 layout no longer places plugins under a runtime-discovered `.opencode/plugins/` directory. The config must list `ponytail`, `session-tracker`, and `token-counter` explicitly for both `opencode` and `kilocode`. If #274 lands first, `wayforge-update` becomes a fourth entry. This also restores Kilo loading for the plugins that previously relied on auto-discovery.
-7. **Permissions are translated, not duplicated.** Extend the existing YAML reader to emit an ordered V2 rule list for `opencode`, preserving YAML order and mapping `bash -> shell`, `task -> subagent`. Kilo keeps the V1 map.
-8. **Legacy `temperature` is removed.** `base/agents/code.md` drops `temperature: 0.1`; V2 has no supported equivalent. Kilo loses that setting.
-9. **Commands and skills need no shape change.** Command frontmatter uses `description`/`agent`, which V2 keeps. No `subtask` usage exists. Skills are discovered from `.agents/skills`; V2 accepts the existing `name`/`description`/`compatibility`/`metadata` fields.
-10. **No new runtime id.** The product surface remains `--runtime opencode|kilocode`; V2 is the meaning of `opencode` from this release onward.
-11. **Stale config regeneration is part of the change.** A managed `opencode.jsonc` written by the previous wayforge release (V1 shape, `.agents` paths) must be regenerated on upgrade even without `--force`, because it names a V1 plugin file and singular keys. Plan A adds `isRuntimeConfigStale(runtime, file)`; Plan B wires it after V2 emission lands.
-
-## Out of scope
-
-- Migrating consuming repositories' already-committed configs in place.
-- Supporting OpenCode 1.x under `--runtime opencode`.
-- Pi runtime (#204/#205) and any new agents, skills, commands, or workflow features unrelated to #226.
-- Removing or replacing the deprecated `enabled_providers` / `small_model` keys.
-- Reopening the `.kilo/**` routing work owned by #227.
-- Changing the legacy release installers (`install/install.sh`, `install/install.ps1`).
-- Resurrecting `cli/tests/integration/run.sh`.
-- Reopening Plan A's version gate decisions, schema harness design, or descriptor shape.
-
-## Deferred task outline
-
-> Expand each task into the five-step contract (expected behaviour, validation, minimal implementation, run test, commit) only after Plan A lands and the re-plan checklist below is complete. Do not start implementation from this outline.
-
-### Task 1: Generate native OpenCode V2 config and snapshot Kilo V1 output
-
-**Objective:** Make config generation emit V2-native keys, directory plugin entries, and V2 permission section for `opencode`, while producing the expected V1 output for `kilocode`.
+**Objective:** Emit schema-valid, native OpenCode 2.x config for `--runtime opencode` while keeping the `kilocode` output byte-stable as a V1 snapshot, and make `isRuntimeConfigStale` top-level-scoped.
 
 **Files:**
-- Modify: `cli/src/lib/config-gen.ts` (`generateOpenCodeJsonc`, `buildAgentBlockJson`, plugin section, schema URL, `isRuntimeConfigStale` wiring readiness)
-- Modify: `cli/tests/unit/config-gen.test.ts`
-- Validate: `npx vitest run cli/tests/unit/config-gen.test.ts`
+- Modify: `cli/tests/fixtures/opencode-v2-config.schema.json`, `cli/tests/fixtures/README.md`
+- Modify: `cli/src/lib/config-gen.ts`
+- Modify: `cli/tests/unit/config-gen.test.ts`, `cli/tests/unit/schema-harness.test.ts`
+- Modify: `cli/tests/integration/install-layout.test.ts`, `cli/tests/unit/migration.test.ts` (OpenCode config expectations)
+- Validate: `npx vitest run cli/tests/unit/config-gen.test.ts cli/tests/unit/schema-harness.test.ts cli/tests/integration/install-layout.test.ts cli/tests/unit/migration.test.ts`
 
-**Depends on:** Plan A Tasks 1, 4, and 5.
+**Step 1: Establish expected behaviour**
 
-**Acceptance outline:**
+- Refresh the fixture from `https://opencode.ai/config.json`: replace every external `https://models.dev/model-schema.json#/$defs/Model` reference structurally with `{"type": "string"}`, record the 2026-12-17 fetch date/raw and vendored sizes, and list upstream drift (new `automations`, `identities` properties). Update `README.md`; keep the fixture offline-valid.
+- For `opencode`, generated config contains native keys from `RUNTIME_SHAPES.opencode.keys`: `"agents"`, `"providers"`, `"plugins"`, `"permissions"`, plus `"skills": ["./.agents/skills"]`. It must not contain top-level `"agent"`, `"provider"`, `"plugin"`, or `"permission"`.
+- `"permissions"` is `[{"action":"skill","resource":"*","effect":"allow"}]`; `"plugins"` contains the selected plugin's directory entry (D1 confirmed: default `./.agents/plugins/ponytail` only, with `#273` owning selection); `"agents"` uses the existing agent fragments with the top-level key renamed and hidden entries preserved. `enabled_providers`, `model`, `small_model`, `default_agent`, and `share` stay unchanged.
+- Provider/model fragments are translated for native V2: provider `npm` becomes `package` with an `aisdk:` prefix when absent; provider `options` splits into `settings` (for `baseURL` and provider settings), `headers` (for `options.headers`), and `body` when needed; model `id` becomes `modelID`; model `options` becomes `settings`; `limit` and `name` stay. Built-in providers (`openai`, `github-copilot`, `opencode-go`, `opencode`) keep only the fields V2 accepts. Verify every provider combination validates against the fixture. Keep the `{env:}` / `{file:}` absence invariant.
+- For `kilocode`, output is unchanged V1: singular keys, `https://app.kilo.ai/config.json`, `"skills": { "paths": ["./.agents/skills"] }`, file plugin entry `./.agents/plugins/ponytail/ponytail.mjs`, and the V1 `"permission": { "skill": { "*": "allow" } }`. Pin the complete Kilo config with a snapshot-style equality assertion so it cannot drift.
+- `isRuntimeConfigStale` keeps its managed-header and legacy-layout checks, but the native-key/legacy-key detection is top-level-scoped: keys nested inside `agents` or values in strings must not make an otherwise valid V2 config stale. Share the legacy-layout helper rather than duplicating it.
 
-- `opencode` output contains only native V2 keys: `"agents"`, `"providers"`, `"plugins"`, `"permissions"`, plus `"skills": ["./.agents/skills"]`. No `"agent"`, `"provider"`, `"plugin"`, or top-level `"permission"`.
-- `"plugins"` is the directory list from `pluginEntriesFor('opencode')`.
-- `"permissions"` is `[{ "action": "skill", "resource": "*", "effect": "allow" }]`.
-- `enabled_providers`, `model`, `small_model`, `default_agent`, and `share` stay unchanged.
-- `kilocode` keeps singular keys, the Kilo schema, `"skills"`, and a file-based plugin list for every shipped plugin.
-- Plugin inventory is derived from the installed set, not hardcoded to three. Today it is `ponytail`, `session-tracker`, `token-counter`; if #274 has merged, add `wayforge-update`.
-- Every `opencode` sample (free-tier, openai, github-copilot, openai+github-copilot, opencode-go, laberit, openai+github-copilot+laberit+opencode-go, model overrides) validates against the Plan A schema fixture.
-- A snapshot-style equality check pins the Kilo V1 shape so it does not drift.
-- Keep the existing `{env:}`/`{file:}` absence assertion for both runtimes.
+**Step 2: Add or update validation**
 
-### Task 2: Render V2 agent permissions and remove legacy `temperature`
+- Add explicit V2 key presence and V1 key absence assertions for every `generateOpenCodeJsonc` sample (schema acceptance alone cannot prove the native shape because deprecated aliases are accepted).
+- Parse each OpenCode sample with `parseGeneratedConfig` and call `expectValidOpenCodeV2Config`; cover free-tier, openai, github-copilot, openai+github-copilot, opencode-go, openai-compatible, combined providers, and model overrides.
+- Add a Kilo full-output snapshot/equality test; keep the existing `{env:}`/`{file:}` assertions for both runtimes.
+- Add `isRuntimeConfigStale` cases for nested `"permission"` (must not be stale) and top-level singular keys (must be stale).
+- Update OpenCode config expectations in `install-layout.test.ts` and `migration.test.ts` to the new shape; do not alter Kilo expectations.
 
-**Objective:** Emit V2 ordered permission rules into OpenCode agent frontmatter and keep the V1 map for Kilo Code.
+**Step 3: Write minimal implementation**
+
+- Refresh fixture/README; add transform helpers in `config-gen.ts` for the V2 provider/model block and agent block key; use `RUNTIME_SHAPES[runtime].keys`, `schemaUrlFor`, `pluginEntriesFor` (filtered by the selected plugin set), and `SKILLS_CONFIG_PATH`.
+- Generate `"permissions"` as a V2 rule list for opencode and keep the V1 map for kilocode. Keep `PLUGIN_ENTRY` only if still needed for the kilocode path or replace it with a descriptor-derived helper.
+- Implement a top-level key scanner for `hasExactKey` (e.g. parse or track brace depth while ignoring string contents) and reuse the shared legacy-layout check.
+- Do not wire `isRuntimeConfigStale` into install in this task; leave emission changes shippable.
+
+**Step 4: Run test to verify pass**
+
+Run: `npx vitest run cli/tests/unit/config-gen.test.ts cli/tests/unit/schema-harness.test.ts cli/tests/integration/install-layout.test.ts cli/tests/unit/migration.test.ts`
+Expected: all targeted tests pass, including schema validation and the Kilo snapshot; `npx tsc --noEmit` clean.
+
+**Step 5: Commit**
+
+`git add cli/src/lib/config-gen.ts cli/tests/fixtures cli/tests/unit/config-gen.test.ts cli/tests/unit/schema-harness.test.ts cli/tests/integration/install-layout.test.ts cli/tests/unit/migration.test.ts`
+`git commit -m "feat(cli): emit native OpenCode v2 config (Issue #226)"`
+
+### Task 2: Render V2 agent permissions alongside the V1 map and remove `temperature`
+
+**Objective:** Keep the shared `.agents/agents/*.md` tree usable by both Kilo V1 and OpenCode V2 by emitting both the V1 `permission:` map and the ordered V2 `permissions:` list, and remove the unsupported `temperature` field.
 
 **Files:**
-- Modify: `cli/src/lib/permissions.ts` (`renderAgentPermissionBlock`, `renderAgentWithCentralPermissions`, `syncAgentsTreeWithPermissions`)
-- Modify: `cli/src/commands/install.ts` (permission call sites)
-- Modify: `base/agents/code.md` (remove `temperature: 0.1`)
+- Modify: `cli/src/lib/permissions.ts`
+- Modify: `base/agents/code.md`
 - Modify: `cli/tests/unit/permissions.test.ts`
 - Validate: `npx vitest run cli/tests/unit/permissions.test.ts`
 
-**Depends on:** Plan A Task 1; Plan B Task 1 for install wiring context.
+**Step 1: Establish expected behaviour**
 
-**Acceptance outline:**
+- Each installed agent frontmatter contains both blocks in YAML order after `description:`: `permission:` (existing V1 map for Kilo) and `permissions:` (ordered V2 rules for OpenCode). OpenCode reads the file as V2 because `permissions` is present; Kilo uses `permission`. D2 is confirmed: implement the dual-block approach.
+- V2 rules preserve `agents.yml` order and map: `read`/`edit`/`question` unchanged; `bash -> shell`; `external_directory` unchanged; `task -> subagent`. Scalar values become one rule with `resource: "*"`. A task map becomes deny `*` followed by allow entries in file order. Omitted keys emit no rule.
+- The renderer derives agents from the `agents.yml` file (no hardcoded agent names) so `#255` can add agents after rebase.
+- Re-rendering strips any previous `permission:` map and `permissions:` list before inserting the new blocks (idempotent, CRLF-safe).
+- `base/agents/code.md` has no `temperature:` field; no other agent has V2-rejected fields.
+- Claude projection behavior is unchanged (`claude.ts` continues to read `parseAgentPermissions`; its output must not contain `permission:`/`permissions:`).
 
-- For `opencode`, each agent frontmatter gets an ordered YAML list:
-  ```yaml
-  permissions:
-    - action: read
-      resource: "*"
-      effect: allow
-    - action: edit
-      resource: "*"
-      effect: ask
-    - action: question
-      resource: "*"
-      effect: allow
-    - action: shell
-      resource: "*"
-      effect: allow
-    - action: shell
-      resource: "sudo*"
-      effect: deny
-    - action: external_directory
-      resource: "*"
-      effect: deny
-    - action: external_directory
-      resource: "/tmp/**"
-      effect: allow
-    - action: subagent
-      resource: "*"
-      effect: deny
-    - action: subagent
-      resource: research
-      effect: allow
-  ```
-- Rules preserve `agents.yml` order (catch-all before deny-list; `external_directory` `*` deny before `/tmp/**` allow).
-- Mapping: `read`/`edit`/`question` unchanged; `bash -> shell`; `external_directory` unchanged; `task -> subagent`.
-- Scalar permissions (`edit: ask`, `task: deny`) become one rule with `resource: "*"`.
-- `kilocode` keeps the existing `permission:` map.
-- The renderer covers every agent in `agents.yml`, including `reviewer` when #255 lands, without hardcoded agent names.
-- Frontmatter replacement strips both an old `permission:` map and an old `permissions:` list before inserting the new block.
-- `code.md` contains no `temperature:` field.
+**Step 2: Add or update validation**
+
+- Keep the V1 map assertions; add V2 expectations for planner, code, research, architect, and an agent with scalar `task: deny` and a task map: ordered rules, `shell`/`subagent` renames, `external_directory` ordering, `question` presence/absence, scalar `resource: "*"`, and list indentation/format.
+- Add a test asserting both blocks are inserted after `description:`, an existing pair is replaced, and a CRLF source stays LF.
+- Add an assertion that `base/agents/code.md` contains no `temperature:` and that no installed agent file contains legacy V2-rejected fields (`temperature`, `top_p`, `prompt`, `tools`, `disable`, `maxSteps`).
+
+**Step 3: Write minimal implementation**
+
+- Extend `permissions.ts` with an ordered V2 rule renderer and a combined block writer used by `renderAgentWithCentralPermissions`; extend the strip logic to track both `permission:` and `permissions:` blocks and indented list items. Keep `parseAgentPermissions` unchanged for Claude.
+- Remove `temperature: 0.1` from `base/agents/code.md`.
+- Keep `syncAgentsTreeWithPermissions` runtime-independent because the dual blocks live in the single shared tree. Do not change install call sites for permission rendering.
+
+**Step 4: Run test to verify pass**
+
+Run: `npx vitest run cli/tests/unit/permissions.test.ts cli/tests/unit/claude.test.ts`
+Expected: permission tests pass for both blocks; Claude tests still show no permission fields in `.claude/agents/*.md`.
+
+**Step 5: Commit**
+
+`git add cli/src/lib/permissions.ts base/agents/code.md cli/tests/unit/permissions.test.ts`
+`git commit -m "feat(cli): render OpenCode v2 agent permissions (Issue #226)"`
 
 ### Task 3: Add the ponytail V2 entrypoint and package exports
 
-**Objective:** Make ponytail load under the OpenCode V2 plugin API without breaking its V1 entrypoint for Kilo Code.
+**Objective:** Make ponytail load under the OpenCode 2.x plugin API without changing its V1 entrypoint for Kilo.
 
 **Files:**
 - Create: `base/plugins/ponytail/ponytail.v2.mjs`
 - Modify: `base/plugins/ponytail/package.json`
-- Create or extend: plugin entry tests (see Task 5 for the consolidated test shape)
+- Create/extend: `cli/tests/unit/plugin-entries.test.ts`
 - Validate: `npx vitest run cli/tests/unit/plugin-entries.test.ts`
 
-**Depends on:** Plan A Task 1 (descriptor plugin entries); Plan B Task 1 (V2 config lists the directory).
+**Step 1: Establish expected behaviour**
 
-**Acceptance outline:**
+- `ponytail.v2.mjs` default-exports `Plugin.define({ id: "wayforge.ponytail", setup(ctx) { ... } })`; it reuses `ponytail-config.js` and `ponytail-instructions.js` (no duplicated mode/instruction logic).
+- The system-prompt injection maps to `ctx.session.hook("context", (event) => ...)` and pushes `{ type: "text", text }` only when the heading is absent and the mode is not `off`.
+- `/ponytail <lite|full|ultra|off>` handling maps to `ctx.session.hook("prompt", ...)` (or a command transform if the plugin owns the command); verify the prompt text shape against the installed OpenCode 2.6.1 docs and record any limitation.
+- The V1 `ponytail.mjs` stays unchanged and never imports `@opencode/plugin`.
+- `package.json` keeps `"main": "ponytail.mjs"`, adds `"exports": { ".": "./ponytail.v2.mjs" }`, and declares both `@opencode-ai/plugin` and `@opencode/plugin` (>=2) as peer dependencies so V2 directory resolution works while Kilo continues naming `ponytail.mjs` directly.
 
-- V2 entrypoint default-exports `Plugin.define({ id: 'wayforge.ponytail', setup(ctx) })`.
-- V1 `experimental.chat.system.transform` maps to `ctx.session.hook("context", e => e.system.push({ type: "text", text }))`.
-- V1 `command.execute.before` for `/ponytail <mode>` maps to `ctx.session.hook("prompt", ...)` inspecting prompt text, or a command transform if the command is registered by the plugin.
-- Reuses `ponytail-config.js` and `ponytail-instructions.js`.
-- `package.json` keeps `main` for V1 and adds `exports: { ".": "./ponytail.v2.mjs" }`.
-- Declares both `@opencode-ai/plugin` and `@opencode/plugin` as peers; wayforge copies local plugins and does not install package dependencies.
-- V1 entrypoint must not import `@opencode/plugin`.
+**Step 2: Add or update validation**
+
+- Create `plugin-entries.test.ts` with the ponytail cases: opencode descriptor entry is a directory under `base/plugins/ponytail`; `package.json` has `main` and `exports["."]` pointing at an existing V2 file; the V2 file contains `Plugin.define` and a stable id; the V1 entrypoint does not contain `@opencode/plugin`.
+- Add a unit test that invokes the V2 setup with a mock context (capturing `session.hook("context")` and `session.hook("prompt")` callbacks) to assert mode switching and prompt injection without loading the runtime.
+
+**Step 3: Write minimal implementation**
+
+- Add `ponytail.v2.mjs` using `Plugin` from `@opencode/plugin`, sharing the existing helpers and wrapping hooks in the same try/catch non-fatal behavior as V1. Keep the V1 module intact.
+- Update `package.json` fields; do not add runtime install dependencies (wayforge copies local plugin files and does not install package dependencies).
+
+**Step 4: Run test to verify pass**
+
+Run: `npx vitest run cli/tests/unit/plugin-entries.test.ts` and `node --check base/plugins/ponytail/ponytail.v2.mjs`
+Expected: tests and syntax check pass.
+
+**Step 5: Commit**
+
+`git add base/plugins/ponytail/ponytail.v2.mjs base/plugins/ponytail/package.json cli/tests/unit/plugin-entries.test.ts`
+`git commit -m "feat(plugins): add ponytail v2 entrypoint (Issue #226)"`
 
 ### Task 4: Add the token-counter V2 entrypoint and package exports
 
-**Objective:** Make token-counter load under the OpenCode V2 plugin API without breaking its V1 entrypoint.
+**Objective:** Make token-counter load under OpenCode 2.x without breaking its V1 entrypoint.
 
 **Files:**
 - Create: `base/plugins/token-counter/index.v2.js`
 - Modify: `base/plugins/token-counter/package.json`
-- Extend: plugin entry tests
+- Extend: `cli/tests/unit/plugin-entries.test.ts`
 - Validate: `npx vitest run cli/tests/unit/plugin-entries.test.ts`
 
-**Depends on:** Plan A Task 1; Plan B Task 1.
+**Step 1: Establish expected behaviour**
 
-**Acceptance outline:**
+- `index.v2.js` default-exports `Plugin.define({ id: "wayforge.token-counter", setup(ctx) { ... } })`; `setup` captures `ctx.location.directory` for path resolution instead of V1 `ctx.directory`.
+- Both existing tools (`token_summary`, `count_tokens`) register through `ctx.tool.transform((editor) => editor.add({ name, description, input, execute }))` with JSON Schema objects (`type`, `properties`, `required`, `additionalProperties: false`) mirroring the current zod args. Reuse `gpt-tokenizer` and the existing rendering helpers; no zod import in V2.
+- V1 `index.js` stays unchanged and does not import `@opencode/plugin`.
+- `package.json` keeps `"main": "index.js"`, adds `"exports": { ".": "./index.v2.js" }`, keeps `gpt-tokenizer` dependency, and declares both plugin SDK packages as peers.
 
-- V2 entrypoint default-exports `Plugin.define({ id: 'wayforge.token-counter', setup(ctx) })`.
-- V1 `tool` map + zod args maps to `ctx.tool.transform` with a JSON Schema object (`type`, `properties`, `required`, `additionalProperties: false`).
-- Execute uses the captured `ctx.location.directory` from `setup` instead of V1 `ctx.directory`.
-- Reuses `gpt-tokenizer` and the existing rendering helpers.
-- `package.json` keeps `main`, adds `exports: { ".": "./index.v2.js" }`, and declares both plugin APIs as peers.
-- V1 entrypoint must not import `@opencode/plugin`.
+**Step 2: Add or update validation**
 
-### Task 5: Add the session-tracker V2 entrypoint, package exports, and plugin-entry validation
+- Extend `plugin-entries.test.ts` for token-counter: descriptor entry is a directory; package `main`/`exports`/peers; V2 file contains `Plugin.define` and stable id; V1 file lacks `@opencode/plugin`.
+- Add a mock-context unit test (in `plugin-entries.test.ts` or a dedicated unit test) asserting both tools are added through `tool.transform`, their JSON schemas have the expected names/required fields, and execution uses the captured directory.
 
-**Objective:** Make session-tracker load under the OpenCode V2 plugin API without breaking its V1 entrypoint, and prove the whole shipped plugin inventory is wired for both runtimes.
+**Step 3: Write minimal implementation**
+
+- Implement `index.v2.js` with JSON Schema input definitions and structured tool results matching V1 semantics; guard errors the same way as V1. Update `package.json`; keep the V1 file intact.
+
+**Step 4: Run test to verify pass**
+
+Run: `npx vitest run cli/tests/unit/plugin-entries.test.ts` and `node --check base/plugins/token-counter/index.v2.js`
+Expected: tests and syntax check pass.
+
+**Step 5: Commit**
+
+`git add base/plugins/token-counter/index.v2.js base/plugins/token-counter/package.json cli/tests/unit/plugin-entries.test.ts`
+`git commit -m "feat(plugins): add token-counter v2 entrypoint (Issue #226)"`
+
+### Task 5: Add session-tracker and wayforge-update V2 entrypoints and complete plugin-entry validation
+
+**Objective:** Make session-tracker and wayforge-update load under OpenCode 2.x, and prove the whole shipped plugin inventory is wired for both runtimes.
 
 **Files:**
 - Create: `base/plugins/session-tracker/index.v2.js`
-- Modify: `base/plugins/session-tracker/package.json`
-- Create: `cli/tests/unit/plugin-entries.test.ts` (consolidates Tasks 3-5 assertions)
-- Validate: `npx vitest run cli/tests/unit/plugin-entries.test.ts`
+- Create: `base/plugins/wayforge-update/index.v2.js`
+- Modify: `base/plugins/session-tracker/package.json`, `base/plugins/wayforge-update/package.json`
+- Extend: `cli/tests/unit/plugin-entries.test.ts`, `cli/tests/unit/wayforge-update-plugin.test.ts`
+- Validate: `npx vitest run cli/tests/unit/plugin-entries.test.ts cli/tests/unit/wayforge-update-plugin.test.ts`
 
-**Depends on:** Plan A Task 1; Plan B Tasks 1, 3, and 4.
+**Step 1: Establish expected behaviour**
 
-**Acceptance outline:**
+- session-tracker V2: `Plugin.define({ id: "wayforge.session-tracker", setup(ctx) })`; tools via `ctx.tool.transform` with JSON Schema; `chat.params` -> `ctx.session.hook("context", ...)` to capture the active agent (verify payload; if it does not expose the agent, derive from session events and document the limitation); `tool.execute.after` -> `ctx.tool.hook("execute.after", ...)`; `command.execute.before` -> `ctx.session.hook("prompt", ...)`; `event` -> `ctx.event.subscribe({ signal })` with cleanup; keep the in-memory `Map` state. `package.json` keeps `main: index.js`, adds `exports["."]: ./index.v2.js`, declares both peers.
+- wayforge-update V2: `Plugin.define({ id: "wayforge.update", setup(ctx) })`; subscribe with `ctx.event.subscribe({ signal: controller.signal })`, trigger the existing notifier on `session.created` (or the first eligible event) fire-and-forget, return a cleanup that aborts the subscription; reuse `core.js`; preserve the affirmative `WAYFORGE_UPDATE_CHECK` gate and all no-seam/egress rules; keep V1 `index.js` (`server`) and `kilo.js` unchanged. `package.json` keeps `main: index.js`, adds `exports["."]: ./index.v2.js`, and declares `@opencode/plugin` as a peer; do not add unused peers or dependencies.
+- `plugin-entries.test.ts` validates all four descriptor entries: opencode entries are directories that exist under `base/plugins/**`, each has `package.json` `exports["."]` pointing to an existing V2 entrypoint containing `Plugin.define` and a stable id, and declares the required peers; kilocode entries are files that exist; V1 entrypoints never import `@opencode/plugin`; no plugin loses `main`; the descriptor retains four entries per runtime (or the updated set from #273 if it lands first).
 
-- V2 entrypoint default-exports `Plugin.define({ id: 'wayforge.session-tracker', setup(ctx) })`.
-- V1 `tool` map + `tool.schema` maps to `ctx.tool.transform(editor => editor.add({ input: <JSON Schema>, execute }))`.
-- V1 `chat.params` maps to `ctx.session.hook("context", ...)` to capture the active agent.
-- V1 `tool.execute.after` maps to `ctx.tool.hook("execute.after", ...)`.
-- V1 `command.execute.before` maps to `ctx.session.hook("prompt", ...)`.
-- V1 `event` maps to `ctx.event.subscribe({ signal })` with cleanup.
-- Keep the in-memory `Map` state; V2 plugin lifetime matches the process and `setup` runs once. Return cleanup only where the plugin owns resources.
-- `package.json` keeps `main`, adds `exports: { ".": "./index.v2.js" }`, and declares both plugin APIs as peers.
-- `plugin-entries.test.ts` reads the generated V2 and V1 configs and asserts every plugin path exists under `base/plugins/**`; V2 entries are directories and V1 entries are files; each V2 entrypoint contains `Plugin.define` and a stable ID; each `package.json` keeps `main`, adds `exports`, and declares both peers; no V1 entrypoint imports `@opencode/plugin`.
-- If #274 has merged, add a `wayforge-update` V2 entrypoint (`Plugin.define` with a stable `wayforge.update` id) and assert both configs list four entries.
+**Step 2: Add or update validation**
 
-### Task 6: Thread the descriptor through install/update and add vitest integration coverage
+- Add V2 setup unit tests for session-tracker (hooks, tool registration, event subscription cleanup) and wayforge-update (event subscription aborts; notifier runs only when `WAYFORGE_UPDATE_CHECK` is enabled; fire-and-forget), using mocked contexts and existing notifier test helpers.
+- Finalize `plugin-entries.test.ts` to cover every `RUNTIME_SHAPES` plugin entry and every shipped plugin package; update `wayforge-update-plugin.test.ts` package metadata assertions for the new `exports`/peer fields.
 
-**Objective:** Make fresh installs, migrations, and refreshes use the descriptor end to end, and prove the V2 output with the post-#253 vitest harness.
+**Step 3: Write minimal implementation**
+
+- Implement both V2 entrypoints reusing existing helpers; update both `package.json` files; leave V1 and Kilo entrypoints untouched.
+
+**Step 4: Run test to verify pass**
+
+Run: `npx vitest run cli/tests/unit/plugin-entries.test.ts cli/tests/unit/wayforge-update-plugin.test.ts` and `node --check` on each new entrypoint.
+Expected: all plugin tests pass; syntax checks pass.
+
+**Step 5: Commit**
+
+`git add base/plugins/session-tracker base/plugins/wayforge-update cli/tests/unit/plugin-entries.test.ts cli/tests/unit/wayforge-update-plugin.test.ts`
+`git commit -m "feat(plugins): add v2 entrypoints and validate plugin inventory (Issue #226)"`
+
+### Task 6: Thread the descriptor through install/refresh and add V2 integration coverage
+
+**Objective:** Wire runtime-aware config staleness and descriptor-derived config paths into install/refresh, and prove fresh, refresh, migration, gate, Kilo, Claude, and mixed installs end to end.
 
 **Files:**
-- Modify: `cli/src/commands/install.ts` (`GenerateOptions`, config sync, agent/plugin sync, `injectPermissions`, refresh path, `isRuntimeConfigStale` call sites)
-- Modify: `cli/src/commands/interactive.ts` if it constructs `GenerateOptions`
-- Modify: `cli/tests/helpers/install.ts` (V2 env override and descriptor-aware helpers)
+- Modify: `cli/src/commands/install.ts` (`isRuntimeConfigStale` call sites in the refresh loop)
+- Modify: `cli/src/lib/manifest.ts` (replace hardcoded config filenames with descriptor-derived config path detection)
+- Modify: `cli/tests/helpers/install.ts` (V2 env helper; keep tests independent of the host binary)
 - Create: `cli/tests/integration/install-v2.test.ts`
-- Modify: `cli/tests/integration/install-layout.test.ts` if existing V1 expectations change
-- Validate: `npx vitest run cli/tests/integration/install-v2.test.ts` and `make check`
+- Modify: `cli/tests/integration/install-layout.test.ts`, `cli/tests/unit/migration.test.ts`, `cli/tests/unit/manifest.test.ts` as needed
+- Validate: `npx vitest run cli/tests/integration/install-v2.test.ts cli/tests/integration/install-layout.test.ts cli/tests/unit/migration.test.ts cli/tests/unit/manifest.test.ts` and `make check`
 
-**Depends on:** Plan B Tasks 1-5.
+**Step 1: Establish expected behaviour**
 
-**Acceptance outline:**
+- The refresh loop evaluates `isRuntimeConfigStale(runtime, configPath)` for the selected and existing sibling runtime configs, preserving `--force`, unmanaged-file preservation, and the "never create a config for a runtime not installed" rule. `isLayoutStaleConfig` is either removed or delegates to the runtime-aware checks; existing `#253` migration/pointer tests stay green.
+- `manifest.ts` recognizes generated config paths through `RUNTIME_SHAPES`/`configFileFor` (plus `CLAUDE.md`/`.claude/` handling) instead of literal `opencode.jsonc`/`kilo.jsonc`.
+- A fresh `--runtime opencode` install with `WAYFORGE_OPENCODE_VERSION=2.6.1` writes a V2-valid `opencode.jsonc` (validated with the fixture), native agent config block, both agent frontmatter permission forms, `.opencode/agents`/`.opencode/commands` pointers, `.agents/skills`, and plugin directory entry; a second identical install produces no file changes (idempotency) and a stable manifest.
+- A refresh over a post-#227 managed V1-shaped `opencode.jsonc` (singular keys, `"skills"`, `.agents` paths) regenerates to V2 shape without `--force`; a refresh over a pre-#227 `.opencode` install migrates to `.agents` and writes V2 shape.
+- `WAYFORGE_OPENCODE_VERSION=1.19.6` fails before `.wayforge-managed`, `.agents/**`, or pointers are written (including dry-run per Plan A); `--runtime kilocode` keeps the V1 snapshot, `.kilo` pointers, file plugin entry, and tolerates the dual agent frontmatter; `--runtime claude` emits no config and its existing projection tests stay green; a mixed opencode+kilocode install keeps both config shapes and shared dual-frontmatter agents.
+- Tests use `WAYFORGE_OPENCODE_VERSION` (`2.6.1`) and never depend on the host OpenCode binary.
+- Human runtime validation (owner: `human`, required before closure): with OpenCode `@opencode/cli@2.6.1`, install into a temp repo, run the runtime, and confirm all six agents, commands, skills, and all four plugin IDs load when registered; exercise `/ponytail full`, `token_summary`, `count_tokens`, a tool call counter increment, session-tracker events, and the unregistered/registered wayforge-update gate. With Kilo 7.8.17 (or current 7.9.0), confirm V1 config loads agents, commands, skills, and V1 plugins, and confirm the extra `permissions:` frontmatter list is ignored without errors. Record host, versions, and observed output in the ADR/log; do not claim unverified behavior.
 
-- A fresh `--runtime opencode` install with `WAYFORGE_OPENCODE_VERSION=2.2.5` writes a V2-valid `opencode.jsonc` with `.agents` paths, V2 agent frontmatter in `.agents/agents/*.md`, `.opencode/agents` and `.opencode/commands` pointers, and every shipped plugin entry as a directory.
-- A second identical install produces no changes (idempotent) and keeps the manifest stable.
-- A refresh over a post-#227 V1-shaped `opencode.jsonc` regenerates it to V2 shape without `--force` because `isRuntimeConfigStale('opencode', file)` returns true.
-- A refresh over a pre-#227 `.opencode` install still migrates to `.agents` and then writes V2 shape.
-- `--runtime opencode` with a detected or configured 1.x exits before writing `.wayforge-managed`, `.agents/**`, or pointers.
-- `--runtime kilocode` keeps the V1 config shape, writes `.kilo/agents` and `.kilo/commands` pointers (from #253), and lists every shipped V1 plugin entry.
-- `WAYFORGE_OPENCODE_VERSION` is the only mechanism used by tests; do not depend on the host binary being V2.
-- Replace the `isLayoutStaleConfig` call sites with `isRuntimeConfigStale(runtime, configPath)` only after Task 1 emits V2. Keep the existing `--force` semantics and the #253 migration/pointer tests green.
+**Step 2: Add or update validation**
 
-### Task 7: Record ADR-0049, architecture, compatibility matrix, README, changelog, and log
+- Add `install-v2.test.ts`: fresh install + schema/key/frontmatter/plugin/pointer assertions; idempotency via file hashes; stale V1-shaped upgrade; legacy migration; 1.x negative gate; Kilo V1 snapshot; Claude isolation; mixed install.
+- Update existing layout/migration/manifest tests only where the expected OpenCode shape legitimately changed; keep Kilo and Claude expectations pinned.
+- Add a manifest test that a descriptor config path (and a future config runtime) is recognized without literal duplication.
 
-**Objective:** Record the supported runtime/version matrix, the `.agents` layout interaction, and the migration decision so consumers and future maintainers do not rediscover it.
+**Step 3: Write minimal implementation**
+
+- Replace `isLayoutStaleConfig` call sites in `install.ts` with `isRuntimeConfigStale(runtime, configPath)`, passing the loop's runtime; keep the sibling-config behavior and `ctx.force` semantics.
+- Update `syncManagedPathFromManifest`'s generated-config check to use the descriptor/helper; add the test-only V2 env helper in `cli/tests/helpers/install.ts` if needed.
+- Do not alter the Plan A preflight or add new runtime ids.
+
+**Step 4: Run test to verify pass**
+
+Run: `npx vitest run cli/tests/integration/install-v2.test.ts cli/tests/integration/install-layout.test.ts cli/tests/unit/migration.test.ts cli/tests/unit/manifest.test.ts` then `make check`
+Expected: all targeted tests and full `make check` pass. Human runtime validation above remains required and is executed by the user before closure.
+
+**Step 5: Commit**
+
+`git add cli/src/commands/install.ts cli/src/lib/manifest.ts cli/tests/helpers/install.ts cli/tests/integration/install-v2.test.ts cli/tests/integration/install-layout.test.ts cli/tests/unit/migration.test.ts cli/tests/unit/manifest.test.ts`
+`git commit -m "feat(cli): wire OpenCode v2 descriptor through install (Issue #226)"`
+
+### Task 7: Record ADR-0051, architecture, compatibility matrix, README, changelog, and log
+
+**Objective:** Document the supported runtime/version matrix, shared-tree frontmatter decision, plugin entrypoint layout, schema refresh procedure, and migration behavior so consumers and maintainers do not rediscover them.
 
 **Files:**
-- Create: `docs/ai/decisions/ADR-0049-opencode-v2-runtime-shape.md` (ADR-0048 is claimed by open PRs #255 and #274)
-- Modify: `docs/ai/architecture.md` (runtime boundary, `.agents` layout, generated config description)
-- Modify: `docs/compatibility-matrix.md` (OpenCode column is V2 2.2.5; Kilo 7.8.x is V1; Pi unchanged)
-- Modify: `README.md` (runtime requirement, version gate, provider key names, plugin entry description)
-- Modify: `CHANGELOG.md` (add a bullet under the merged `[Unreleased]` section)
-- Modify: `docs/ai/logs/2026-10.md` (or the current month's log)
+- Create: `docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md`
+- Modify: `docs/ai/architecture.md`
+- Modify: `docs/compatibility-matrix.md`
+- Modify: `README.md`
+- Modify: `CHANGELOG.md`
+- Modify: `docs/ai/logs/2026-12.md` (or the current month at completion)
+- Modify: `docs/ai/plans/2026-10-22_171638-issue-226-opencode-v2-runtime.md` (frontmatter `status: completed`, `task: 7/7`, `updated` at closure)
 - Validate: `make check`
 
-**Depends on:** Plan B Tasks 1-6.
+**Step 1: Establish expected behaviour**
 
-**Acceptance outline:**
+- ADR-0051 states: `--runtime opencode` targets OpenCode 2.x (`@opencode/cli` 2.6.1 verified, `@opencode/plugin` 2.6.2) and validates native config against the refreshed 2026-12-17 schema; `--runtime kilocode` stays V1 until #277; OpenCode 1.x fails before mutation and `WAYFORGE_OPENCODE_VERSION` is the offline/CI escape hatch; `.opencode` pointers reach `.agents` agents/commands, skills use `.agents/skills`, plugins use explicit directory entries; V1 and V2 plugin entrypoints coexist with `main` + `exports["."]`; the dual-frontmatter decision and its Kilo compatibility trade-off plus OpenCode deprecation warning; the default plugin registration state and #273 sequencing; wayforge-update opt-in gate `WAYFORGE_UPDATE_CHECK`; `temperature` removed; stale V1 configs regenerate; native provider/model key translation; schema refresh procedure/date and drift (`automations`, `identities`); `enabled_providers`/`small_model` deprecated but retained; wayforge `VERSION` is unrelated to OpenCode major; Plan A/Plan B split and #255 deferral; Claude runtime isolation; human validation results.
+- `architecture.md` describes the V2 config shape, shape-specific plugin entrypoints, shared agent frontmatter, stale regeneration, and the descriptor as the single source; `docs/compatibility-matrix.md` updates the OpenCode column to 2.6.1 verified only after human validation (Kilo 7.8.17/7.9.0 V1, Claude row unchanged); `README.md` documents the OpenCode 2.x requirement, version gate, config/plugin entry shape, and the V2 manual `wayforge-update` registration entrypoint; `CHANGELOG.md` records the breaking runtime/config change under `[Unreleased]`; the month log records the plan completion, deviations, human validation, and issue cleanup notes.
+- Record the confirmed D1/D2 decisions and any deviations from this plan in the ADR and log; do not claim human validation that did not run.
 
-The ADR must state:
+**Step 2: Add or update validation**
 
-- `--runtime opencode` targets OpenCode 2.x and validates against the V2 schema.
-- `--runtime kilocode` remains on the V1 shape until Kilo Code ships its own V2 runtime/plugin API.
-- OpenCode 1.x is unsupported for `opencode` and fails before mutation; `WAYFORGE_OPENCODE_VERSION` is the offline/CI escape hatch.
-- The installed artifact root is `.agents/`; OpenCode reaches agents/commands through `.opencode` pointers, skills through `.agents/skills`, and plugins through explicit directory entries.
-- Plugin entrypoints are shape-specific (`ponytail.mjs` vs `ponytail.v2.mjs`, etc.).
-- Every shipped plugin is an explicit config entry (three today; four if #274 has merged); the old `.opencode/plugins/` auto-discovery assumption no longer holds.
-- `temperature` was removed from `code.md` because V2 ignores/rejects it.
-- Stale V1-shaped `opencode.jsonc` files are regenerated on upgrade.
-- Schema snapshot refresh procedure: fetch `https://opencode.ai/config.json`, replace the external `small_model` ref with `{"type":"string"}`, update the fixture date, rerun config-gen tests, record the date.
-- `enabled_providers` / `small_model` are deprecated in the V2 schema but retained; removing them is a separate decision.
-- Wayforge's own `VERSION` (`1.0.2` at planning time) is unrelated to the OpenCode runtime major; do not conflate them.
+- Check every changed doc link and command matches the implemented behavior; run `make check` (agent) after code/docs changes. Human validation results from Task 6 must be pasted into the ADR/log before marking the plan complete.
 
-Documentation must also record the Plan A/Plan B split, the version gate, and the human validation results from Task 6.
+**Step 3: Write minimal documentation**
 
-## Design notes carried forward
+- Create ADR-0051 and update the five docs/log files; update plan frontmatter as the memory gate; leave the deferred outline branch's file replacement note in the close log or PR description.
+- Note for the maintainer (not performed by planner/delivery): remove `status:blocked` from issue #279 and update its stale OpenCode 2.2.5/ADR-0049 references (the seven-task budget is confirmed).
 
-### Config shape
+**Step 4: Run test to verify pass**
 
-For `opencode`, the generated file contains only native V2 keys:
+Run: `make check`
+Expected: green. Confirm the compatibility matrix only marks runtime checks verified when human results are recorded.
 
-- `"agents"`, `"providers"`, `"plugins"`, `"permissions"`.
-- `"plugins": ["./.agents/plugins/ponytail", "./.agents/plugins/session-tracker", "./.agents/plugins/token-counter"]`.
-- `"permissions": [{ "action": "skill", "resource": "*", "effect": "allow" }]`.
-- `"skills": ["./.agents/skills"]`.
-- No `"agent"`, `"provider"`, `"plugin"`, or top-level `"permission"`.
-- `enabled_providers`, `model`, `small_model`, `default_agent`, and `share` stay unchanged.
+**Step 5: Commit**
 
-For `kilocode`, output keeps singular keys, the Kilo schema, `"skills": ["./.agents/skills"]`, and a file-based plugin list:
+`git add docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md docs/ai/architecture.md docs/compatibility-matrix.md README.md CHANGELOG.md docs/ai/logs/2026-12.md docs/ai/plans/2026-10-22_171638-issue-226-opencode-v2-runtime.md`
+`git commit -m "docs(memory): record OpenCode v2 migration (Issue #226)"`
 
-```jsonc
-"plugin": [
-  "./.agents/plugins/ponytail/ponytail.mjs",
-  "./.agents/plugins/session-tracker/index.js",
-  "./.agents/plugins/token-counter/index.js"
-]
-```
+## Out of scope
 
-Plugin inventory is derived from the installed set, not hardcoded to three. Today that set is `ponytail`, `session-tracker`, and `token-counter`. If PR #274 has merged, include `wayforge-update` in both runtime lists and add its V2 entrypoint.
+- Per-runtime materialization of `.agents/**` for OpenCode/Kilo (D2 confirmed the shared dual-frontmatter approach; projection would need an eighth task and ADR-0046 amendment).
+- Installer plugin selection (`--plugins`, interactive prompt, pruning) owned by #273.
+- Changes to the update-notifier behavior or its egress/privacy rules; only its V2 entrypoint is added.
+- Migrating consuming repositories' already-committed configs in place.
+- Supporting OpenCode 1.x under `--runtime opencode`; reopening Plan A's version gate, schema harness design, or descriptor shape.
+- Removing/replacing deprecated `enabled_providers` / `small_model`.
+- Reopening `.kilo/**` routing (#227), Claude projection (#293), or legacy release installers.
+- Waiting for #255; it rebases after #226 and adapts permissions/plan format then.
+- Kilo Code V2 migration (#277).
 
-### Upgrade rule
+## Risks and follow-ups
 
-- `isRuntimeConfigStale('opencode', file)` returns true for a managed config that contains `.opencode/`, lacks `"skills"`, lacks any of `"agents"`/`"providers"`/`"plugins"`/`"permissions"`, or contains `"agent"`/`"provider"`/`"plugin"`/`"permission"`.
-- `isRuntimeConfigStale('kilocode', file)` keeps the #253 layout checks only.
-- A stale managed config is regenerated even without `--force`; an unmanaged existing file is still preserved according to the existing skip policy.
-
-### Plugin V1 -> V2 mapping
-
-| Plugin | V1 | V2 |
-|---|---|---|
-| ponytail | `experimental.chat.system.transform` | `ctx.session.hook("context", e => e.system.push({ type: "text", text }))` |
-| ponytail | `command.execute.before` for `/ponytail <mode>` | `ctx.session.hook("prompt", ...)` inspecting prompt text, or a command transform if the command is registered by the plugin |
-| session-tracker | `tool` map + `tool.schema` | `ctx.tool.transform(editor => editor.add({ input: <JSON Schema>, execute }))` |
-| session-tracker | `chat.params` | `ctx.session.hook("context", ...)` to capture the active agent |
-| session-tracker | `tool.execute.after` | `ctx.tool.hook("execute.after", ...)` |
-| session-tracker | `command.execute.before` | `ctx.session.hook("prompt", ...)` |
-| session-tracker | `event` | `ctx.event.subscribe({ signal })` with cleanup |
-| token-counter | `tool` map + zod args | `ctx.tool.transform` with a JSON Schema object |
-| token-counter | execute `ctx.directory` | captured `ctx.location.directory` in `setup` |
-| all | module `server()` export | default export `Plugin.define({ id, setup })` |
-
-Each V2 entrypoint has a stable ID (`wayforge.ponytail`, `wayforge.session-tracker`, `wayforge.token-counter`) and reuses the existing helpers (`ponytail-config.js`, `ponytail-instructions.js`, `lib/render-table.js`, `gpt-tokenizer`). V1 entries must not import `@opencode/plugin`.
-
-If PR #274 has merged, `wayforge-update` is a fourth shipped plugin. Add a V2 entrypoint (`Plugin.define` with a stable `wayforge.update` id) while keeping its OpenCode `server` and Kilo descriptor as the V1 paths, then add it to both config lists.
-
-### Integration expectations
-
-- Use `doInstall(installOptions(...))` or the CLI in a temp repo, with `vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '2.2.5')`.
-- Assert the V2 key matrix, schema validation, agent frontmatter, plugin paths, and pointer existence.
-- Assert idempotency by hashing the generated config and agent files across two installs.
-- Add the negative gate test: `WAYFORGE_OPENCODE_VERSION=1.19.5` makes the install exit non-zero and leaves the temp repo without `.wayforge-managed`.
-- Add the stale-V1-config upgrade test.
-- Keep the #253 migration and pointer tests green.
-
-Validation owner: `agent` for vitest and `make check`; `human` for the real OpenCode 2.2.5 and Kilo 7.8.x load checks.
-
-### Human runtime validation (required before closure)
-
-Unit and vitest checks cannot prove runtime discovery through symlink/junction pointers or plugin loading. Required:
-
-- OpenCode `@opencode/cli@2.2.5` on one host: install into a temp repo, run `opencode`, confirm every shipped plugin ID appears in the plugin/status list, invoke `/ponytail full`, call `token_summary`, call `count_tokens` with a path, and verify counters increase after a tool call.
-- Kilo `7.8.x` on one host: confirm the V1 shape still loads agents, commands, skills, and the shipped V1 plugins.
-- Record the host, runtime version, and output in the ADR/log.
-
-## Risks and assumptions to verify during Plan B re-planning
-
-- **Pointer traversal under V2 is unverified.** #253 verified `.opencode` pointers with OpenCode 1.18.35 only. V2 must discover agents and commands through a symlink or junction. If V2 does not traverse them, the fallback is a generated stub or another runtime-specific pointer, and #227's "no duplication" rule must be revisited. This is a blocking human verification before Task 6 closes.
-- **V2 hook payloads for session-tracker.** The migration table gives destinations, not exact payloads. `ctx.session.hook("context", ...)` may not expose the active agent the way V1 `chat.params` did. Fall back to deriving the agent from session events and document the limitation. Human smoke validation is mandatory.
-- **Ponytail command interception.** V2 `command.execute.before` has no global one-to-one hook. The prompt hook may observe the raw `/ponytail full` prompt before command expansion, or it may not. Verify with the real runtime; if it fails, register a command transform or document the limitation.
-- **Local plugin dependency resolution.** It is unverified whether OpenCode 2 resolves a local plugin's `package.json` peers/dependencies. If it does not, the V2 entrypoints must be dependency-free or document the required global install.
-- **Plugin `exports` may affect V1 discovery.** V1 config entries name files directly, so `exports` should be inert, but verify both OpenCode 1.x and Kilo 7.8.x after adding it.
-- **Schema snapshot drift.** The vendored schema is a point-in-time copy with one documented external-ref substitution. CI validates against the fixture, so a stale fixture can pass while upstream changes. The ADR refresh procedure mitigates this.
-- **This workstation runs OpenCode 1.19.5.** Unit/integration tests use `WAYFORGE_OPENCODE_VERSION=2.2.5`; the gate intentionally fails real local installs until `@opencode/cli` 2.2.5 is installed or the env override is set.
-- **Kilo Code target is V1.** Kilo 7.8.x accepts the V1 shape and the `.kilo` pointers verified by #253. Do not infer V2 support from the hybrid `app.kilo.ai` schema. When Kilo's V2 port ships, switching the descriptor is a focused follow-up.
-- **Merge-train conflicts.** #253 and #254 are already merged. #255 will land after #226 and must rebase onto it; #226 stays free of `.opencode` paths and uses the current five-step plan format.
-- **Plan-format drift from #255.** #255 arrives after #226, so this plan does not convert to the outcome-based contract. When #255 rebases, its plan-format changes apply to future plans; do not retroactively rewrite completed #226 tasks.
-- **Plan A coupling.** Plan B cannot start until Plan A's descriptor, schema harness, and stale function are merged. If Plan A's signatures change during implementation, update the handoff contract before expanding Plan B tasks.
-
-## Re-plan checklist when Plan A lands
-
-1. Confirm Plan A is merged and `make check` is green.
-2. Re-read `cli/src/lib/layout.ts`, `cli/src/lib/runtime-version.ts`, `cli/src/lib/config-gen.ts`, and `cli/tests/helpers/schema.ts` to verify the handoff contract.
-3. Re-check the current `@opencode/cli`, `@opencode/plugin`, and `opencode-ai` versions; refresh the schema fixture if upstream drifted.
-4. Check whether PR #274 merged. If yes, add `wayforge-update` to both plugin-entry lists and its V2 entrypoint to Tasks 1, 3-5.
-5. Check whether PR #255 merged or rebased. If yes, reconcile the agent set (`reviewer`), permission fixtures, and plan format.
-6. Re-check GitHub issue dependencies and remove the `status:blocked` label if it is still present.
-7. Re-verify the ADR number: ADR-0048 is claimed by #255/#274; use ADR-0049 unless both released their claim.
-8. Confirm the seven-task budget with the user (6-8 tasks require confirmation under the `plan` skill).
-9. Expand each outline task into the five-step contract with exact commands and commit messages.
-10. Re-verify the human validation hosts and runtime versions before Task 6 closure.
+- **D1 resolved (2026-12-17):** keep `ponytail` as the default registration; `#273` completes multi-plugin selection. Add V2 entrypoints/exports for all four shipped plugins but do not register the others by default.
+- **D2 resolved (2026-12-17):** implement dual `permission:` map + `permissions:` list frontmatter. Residual risk: it relies on Kilo 7.8.x/7.9.0 ignoring the unknown `permissions` frontmatter and OpenCode V2 accepting the V1 `permission` map with a warning; if the human Kilo check fails, stop and escalate/choose an alternative before Task 2 closes.
+- **D3 resolved (2026-12-17):** seven tasks confirmed.
+- **Kilo V2 preview:** the `kilo-v2` dist-tag (`0.0.0-v2-393`, `kilo2` binary) and branch `kilo-v2` are a preview only — no stable release, `@kilocode/plugin` V2 tag, or documented contract; do not infer V2 support from it and keep Kilo on V1 per issue #277.
+- **V2 plugin API drift:** verified against current 2.6.x migration docs (`Plugin.define`, `ctx.tool.transform`, `ctx.session.hook`, `ctx.tool.hook`, `ctx.event.subscribe`); exact hook payloads for session-tracker/ponytail must be verified in Task 5/6 human smoke.
+- **Local plugin dependencies:** V2 local plugin resolution of `gpt-tokenizer`/peer packages is unverified; document if a global/parent install is required.
+- **Schema drift:** the 2026-12-17 fixture is point-in-time; record the refresh date and rerun tests on any future refresh.
+- **Workstation runtime:** local OpenCode is 1.19.6 and Kilo is 7.3.8; tests must use `WAYFORGE_OPENCODE_VERSION=2.6.1`, and human validation needs OpenCode 2.6.1 / Kilo 7.8.17 or 7.9.0 installed.
+- **Plan file location:** this re-planned document is on `develop` working tree; the existing deferred outline lives on `feature/issue-279-opencode-v2-migration` (`fd3a586`). Replace that branch's file (or rebase onto this) before delivery to avoid a same-path conflict.
