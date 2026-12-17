@@ -6,7 +6,25 @@ import {
 	compareVersions,
 	isNewer,
 	getCurrentVersion,
+	parseMajorVersion,
 } from '../../src/lib/version.js'
+
+describe('parseMajorVersion', () => {
+	it('parses bare and v-prefixed versions', () => {
+		expect(parseMajorVersion('18.0.0')).toBe(18)
+		expect(parseMajorVersion('v2.2.5')).toBe(2)
+	})
+
+	it('trims surrounding whitespace and newlines', () => {
+		expect(parseMajorVersion('  1.19.5\n')).toBe(1)
+	})
+
+	it('returns undefined on garbage, empty, and non-leading versions', () => {
+		expect(parseMajorVersion('not-a-version')).toBeUndefined()
+		expect(parseMajorVersion('')).toBeUndefined()
+		expect(parseMajorVersion('opencode 1.19.5')).toBeUndefined()
+	})
+})
 
 describe('compareVersions', () => {
 	it('compares minor releases numerically (0.10.0 > 0.9.0)', () => {

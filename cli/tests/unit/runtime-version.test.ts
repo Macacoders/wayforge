@@ -6,30 +6,9 @@ vi.mock('child_process', () => ({
 
 import { execFileSync } from 'child_process'
 import {
-	parseRuntimeMajor,
 	detectOpenCodeVersion,
 	assertRuntimeSupported,
 } from '../../src/lib/runtime-version.js'
-
-describe('parseRuntimeMajor', () => {
-	it('parses bare versions', () => {
-		expect(parseRuntimeMajor('2.2.5')).toBe(2)
-	})
-
-	it('parses v-prefixed versions', () => {
-		expect(parseRuntimeMajor('v2.2.5')).toBe(2)
-	})
-
-	it('trims surrounding whitespace and newlines', () => {
-		expect(parseRuntimeMajor('  1.19.5\n')).toBe(1)
-	})
-
-	it('returns undefined on garbage, empty, and non-leading versions', () => {
-		expect(parseRuntimeMajor('not-a-version')).toBeUndefined()
-		expect(parseRuntimeMajor('')).toBeUndefined()
-		expect(parseRuntimeMajor('opencode 1.19.5')).toBeUndefined()
-	})
-})
 
 describe('detectOpenCodeVersion', () => {
 	beforeEach(() => {

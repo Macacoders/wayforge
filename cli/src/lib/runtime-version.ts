@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process'
 import { RUNTIME_SHAPES, isConfigRuntime } from './layout.js'
+import { parseMajorVersion } from './version.js'
 import type { Runtime } from '../types.js'
 
 export type VersionSource = 'env' | 'binary' | 'assumed'
@@ -20,16 +21,16 @@ export interface RuntimeSupportFailure {
 
 export type RuntimeSupport = RuntimeSupportOk | RuntimeSupportFailure
 
-export function parseRuntimeMajor(version: string): number | undefined {
-	const match = /^v?(\d+)/.exec(version.trim())
-	if (!match) return undefined
-	return Number(match[1])
-}
-
-export function detectOpenCodeVersion(opts?: {
+export interface VersionProbeOptions {
 	env?: NodeJS.ProcessEnv
 	runner?: (cmd: string, args: string[]) => string
-}): { version?: string; source: VersionSource; warning?: string } {
+}
+
+export function detectOpenCodeVersion(opts?: VersionProbeOptions): {
+	version?: string
+	source: VersionSource
+	warning?: string
+} {
 	const env = opts?.env ?? process.env
 	const override = env.WAYFORGE_OPENCODE_VERSION?.trim()
 	if (override) {
@@ -48,7 +49,7 @@ export function detectOpenCodeVersion(opts?: {
 		raw = error instanceof Error ? error.message : String(error)
 	}
 
-	const major = parseRuntimeMajor(raw)
+	const major = parseMajorVersion(raw)
 	if (major === undefined) {
 		return {
 			version: raw,
@@ -62,10 +63,7 @@ export function detectOpenCodeVersion(opts?: {
 
 export function assertRuntimeSupported(
 	runtime: Runtime,
-	opts?: {
-		env?: NodeJS.ProcessEnv
-		runner?: (cmd: string, args: string[]) => string
-	},
+	opts?: VersionProbeOptions,
 ): RuntimeSupport {
 	const minMajor = isConfigRuntime(runtime)
 		? RUNTIME_SHAPES[runtime].minimumOpenCodeMajor
@@ -75,7 +73,7 @@ export function assertRuntimeSupported(
 	}
 
 	const detected = detectOpenCodeVersion(opts)
-	const major = parseRuntimeMajor(detected.version ?? '')
+	const major = parseMajorVersion(detected.version ?? '')
 	if (major === undefined) {
 		return {
 			ok: true,

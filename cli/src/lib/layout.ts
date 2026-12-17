@@ -41,12 +41,10 @@ export const RUNTIME_POINTER_DIRS: Partial<Record<Runtime, string>> = {
 export type ConfigRuntime = Exclude<Runtime, 'claude'>
 
 /** Top-level config key names a runtime expects in its generated config. */
-export interface RuntimeShapeKeys {
-	agents: string
-	providers: string
-	plugins: string
-	permissions: string
-}
+export type RuntimeShapeKeys = Record<
+	'agents' | 'providers' | 'plugins' | 'permissions',
+	string
+>
 
 /** Runtime-specific shape of the generated config file. */
 export interface RuntimeShape {
@@ -56,6 +54,7 @@ export interface RuntimeShape {
 	schemaUrl: string
 	/** Top-level key names used by the runtime's config schema. */
 	keys: RuntimeShapeKeys
+	// ponytail: temporal — no production consumer until Plan B (#278) switches plugin emission to this descriptor
 	/** Repo-relative plugin entrypoints, POSIX separators. */
 	pluginEntries: readonly string[]
 	/** Minimum OpenCode major version; undefined when not applicable. */
@@ -124,6 +123,7 @@ export function schemaUrlFor(runtime: Runtime): string {
 	return RUNTIME_SHAPES[runtime].schemaUrl
 }
 
+// ponytail: temporal — test-only accessor until Plan B (#278) wires plugin emission
 /** Plugin entrypoints for a runtime, as a fresh array. */
 export function pluginEntriesFor(runtime: Runtime): string[] {
 	if (!isConfigRuntime(runtime)) {

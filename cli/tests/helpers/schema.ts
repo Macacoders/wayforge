@@ -2,6 +2,8 @@ import fs from 'fs-extra'
 import path from 'path'
 import Ajv2020 from 'ajv/dist/2020.js'
 
+// ponytail: temporal — self-tested harness only until Plan B (#278) validates
+// generated configs against the vendored schema.
 // Vendored point-in-time copy of https://opencode.ai/config.json (see
 // ../fixtures/README.md). Compiled once at module load so tests stay offline.
 const schemaText = fs.readFileSync(
@@ -32,8 +34,8 @@ export function parseGeneratedConfig(content: string): unknown {
 /** Validate against the vendored OpenCode V2 schema; empty list when valid. */
 export function validateOpenCodeV2Config(value: unknown): string[] {
 	validate(value)
-	return (validate.errors ?? []).map(
-		(e) => `${e.instancePath} ${e.message}`.trim(),
+	return (validate.errors ?? []).map((e) =>
+		`${e.instancePath} ${e.message}`.trim(),
 	)
 }
 

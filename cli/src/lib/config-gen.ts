@@ -242,6 +242,13 @@ ${providerBlock}
 `
 }
 
+function isLegacyLayoutContent(content: string): boolean {
+	return (
+		content.includes(`${LEGACY_ARTIFACT_ROOT}/`) ||
+		!content.includes('"skills"')
+	)
+}
+
 /**
  * True when a wayforge-owned config still describes the legacy `.opencode`
  * layout (a migrated install deletes those plugins/skills), so it must be
@@ -251,18 +258,18 @@ export function isLayoutStaleConfig(filePath: string): boolean {
 	if (!isManagedOpenCodeFile(filePath)) {
 		return false
 	}
-	const content = fs.readFileSync(filePath, 'utf8')
-	return (
-		content.includes(`${LEGACY_ARTIFACT_ROOT}/`) ||
-		!content.includes('"skills"')
-	)
+	return isLegacyLayoutContent(fs.readFileSync(filePath, 'utf8'))
 }
 
+// ponytail: debt — regex is content-wide, not top-level-scoped; it can match
+// nested keys such as AgentConfig.permission. Scope before wiring
+// isRuntimeConfigStale in Plan B (#278).
 /** Exact top-level key match: `"key":` with closing quote, not a substring. */
 function hasExactKey(content: string, key: string): boolean {
 	return new RegExp(`"${key}"\\s*:`).test(content)
 }
 
+// ponytail: temporal — unwired until Plan B (#278) lands V2 config emission
 /**
  * Runtime-aware staleness check for wayforge-managed configs. Beyond the
  * legacy-layout checks shared with `isLayoutStaleConfig`, an OpenCode config
@@ -282,34 +289,17 @@ export function isRuntimeConfigStale(
 		return false
 	}
 	const content = fs.readFileSync(filePath, 'utf8')
-	if (
-		content.includes(`${LEGACY_ARTIFACT_ROOT}/`) ||
-		!content.includes('"skills"')
-	) {
+	if (isLegacyLayoutContent(content)) {
 		return true
 	}
 	if (runtime !== 'opencode') {
 		return false
 	}
-	// Required native V2 keys for OpenCode, read explicitly from the
-	// descriptor (RuntimeShapeKeys has no index signature, so Object.values
-	// would degrade to any[]).
-	const opencodeKeys = RUNTIME_SHAPES.opencode.keys
-	const requiredKeys = [
-		opencodeKeys.agents,
-		opencodeKeys.providers,
-		opencodeKeys.plugins,
-		opencodeKeys.permissions,
-	]
-	// The kilocode values are the V1 singular set for as long as Kilo stays
-	// V1; revisit this derivation if Kilo ships V2 (issue #277).
-	const kilocodeKeys = RUNTIME_SHAPES.kilocode.keys
-	const legacyKeys = [
-		kilocodeKeys.agents,
-		kilocodeKeys.providers,
-		kilocodeKeys.plugins,
-		kilocodeKeys.permissions,
-	]
+	// Required native V2 keys for OpenCode and the V1 singular keys for
+	// kilocode come from the descriptor; Kilo stays V1, revisit if it ships
+	// V2 (issue #277).
+	const requiredKeys = Object.values(RUNTIME_SHAPES.opencode.keys)
+	const legacyKeys = Object.values(RUNTIME_SHAPES.kilocode.keys)
 	return (
 		requiredKeys.some((key) => !hasExactKey(content, key)) ||
 		legacyKeys.some((key) => hasExactKey(content, key))
