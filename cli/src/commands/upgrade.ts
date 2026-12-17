@@ -1,10 +1,8 @@
 import { errorMessage } from '../lib/errors.js'
 import { upgrade } from '../lib/upgrade.js'
 
-const INSTALL_SH_COMMAND =
-	'curl -fsSL https://github.com/Macacoders/wayforge/releases/latest/download/install.sh | sh'
-const INSTALL_PS1_COMMAND =
-	'powershell -c "irm https://github.com/Macacoders/wayforge/releases/latest/download/install.ps1 | iex"'
+const INSTALLER_GUIDE_URL =
+	'https://github.com/Macacoders/wayforge/blob/develop/docs/security/installer-trust.md'
 
 export interface UpgradeCommandOptions {
 	yes?: boolean
@@ -21,10 +19,9 @@ export async function upgradeCommand(
 			'The upgrade did not complete; the existing install was left in place where possible.',
 		)
 		console.error(
-			'If the install needs repair, run the one-shot installer:',
+			'If the install needs repair, download, verify, and run the one-shot installer:',
 		)
-		console.error(`  ${INSTALL_SH_COMMAND}`)
-		console.error(`  ${INSTALL_PS1_COMMAND}`)
+		console.error(`  ${INSTALLER_GUIDE_URL}`)
 		process.exit(1)
 	}
 }
