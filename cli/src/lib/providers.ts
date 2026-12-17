@@ -3,7 +3,7 @@ import type { Provider, Runtime } from '../types.js'
 const VALID_PROVIDERS: Provider[] = [
 	'openai',
 	'github-copilot',
-	'laberit',
+	'openai-compatible',
 	'opencode-go',
 	'free-tier',
 ]
@@ -17,7 +17,7 @@ export function parseProviders(raw: string): Provider[] {
 		if (!VALID_PROVIDERS.includes(token as Provider)) {
 			console.error(`error: invalid provider '${token}' in --providers`)
 			console.error(
-				'       allowed values: openai, github-copilot, laberit, opencode-go, free-tier, or comma-separated combinations',
+				'       allowed values: openai, github-copilot, openai-compatible, opencode-go, free-tier, or comma-separated combinations',
 			)
 			process.exit(1)
 		}
@@ -46,6 +46,39 @@ export function validateFreeTierRuntime(
 		)
 		process.exit(1)
 	}
+}
+
+/** Claude agent `model` aliases accepted by Claude Code subagent files. */
+const CLAUDE_MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable', 'inherit']
+
+/**
+ * Validate a Claude model override: an alias, `inherit`, or a full Claude
+ * model ID (`claude-*`). OpenCode provider IDs (`openai/...`) are rejected.
+ */
+export function validateClaudeModel(
+	value: string | undefined,
+	flagName: string,
+): void {
+	if (!value) return
+	if (CLAUDE_MODEL_ALIASES.includes(value)) return
+	if (value.startsWith('claude-')) return
+	console.error(
+		`error: ${flagName} must be a Claude model alias ` +
+			`(sonnet, opus, haiku, fable), 'inherit', or a full Claude model ID (claude-*)`,
+	)
+	process.exit(1)
+}
+
+/**
+ * Claude Code has no small-model concept, so `--small-model` is rejected
+ * instead of being silently ignored.
+ */
+export function rejectClaudeSmallModel(value: string | undefined): void {
+	if (!value) return
+	console.error(
+		'error: --small-model is not supported for the claude runtime; Claude Code has no small-model concept (use CLAUDE_CODE_SUBAGENT_MODEL for a session-wide subagent default)',
+	)
+	process.exit(1)
 }
 
 export function validateModelOverride(
@@ -92,17 +125,20 @@ export function resolveDefaultModels(selected: Provider[]): {
 		}
 	}
 
-	if (selected.includes('opencode-go') && selected.includes('laberit')) {
+	if (
+		selected.includes('opencode-go') &&
+		selected.includes('openai-compatible')
+	) {
 		return {
 			model: 'opencode-go/deepseek-v4.1-flash',
 			smallModel: 'opencode-go/muse-spark-1.3-contributor',
 		}
 	}
 
-	if (selected.length === 1 && selected[0] === 'laberit') {
+	if (selected.length === 1 && selected[0] === 'openai-compatible') {
 		return {
-			model: 'laberit/laberit-ai-preview',
-			smallModel: 'laberit/laberit-ai',
+			model: 'openai-compatible/kimi-k2.6',
+			smallModel: 'openai-compatible/kimi-k2.5',
 		}
 	}
 
@@ -123,7 +159,6 @@ export function resolveDefaultModels(selected: Provider[]): {
 	}
 }
 
-// ponytail: extracted from interactive.ts; eliminates 56-line duplicate of model mapping (rung 2)
 /** Model names for the "faster responses" preset, keyed by provider. */
 export const FAST_MODELS: Record<
 	Provider,
@@ -138,9 +173,9 @@ export const FAST_MODELS: Record<
 		model: 'opencode-go/muse-spark-1.3-contributor',
 		smallModel: 'opencode-go/muse-spark-1.3-contributor',
 	},
-	laberit: {
-		model: 'laberit/laberit-ai',
-		smallModel: 'laberit/laberit-ai',
+	'openai-compatible': {
+		model: 'openai-compatible/kimi-k2.5',
+		smallModel: 'openai-compatible/kimi-k2.5',
 	},
 	'free-tier': { model: '', smallModel: '' },
 }
@@ -149,16 +184,15 @@ const FAST_MODEL_PRIORITY: Provider[] = [
 	'openai',
 	'github-copilot',
 	'opencode-go',
-	'laberit',
+	'openai-compatible',
 ]
 const FAST_SMALL_MODEL_PRIORITY: Provider[] = [
 	'github-copilot',
 	'openai',
 	'opencode-go',
-	'laberit',
+	'openai-compatible',
 ]
 
-// ponytail: rung 2 — shared with interactive.ts; prevents model-name duplication across 2 files
 export function resolveFastModels(selected: Provider[]): {
 	model?: string
 	smallModel?: string
