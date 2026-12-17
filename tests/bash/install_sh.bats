@@ -78,6 +78,10 @@ done
 case "$url" in
 */wayforge-linux-x64) cp "$TEST_FIXTURES/wayforge-linux-x64" "$dest" ;;
 */wayforge-share-9.9.9.tar.gz) cp "$TEST_FIXTURES/wayforge-share-9.9.9.tar.gz" "$dest" ;;
+*/node-v24.13.0-linux-x64.tar.gz)
+	cp "$TEST_FIXTURES/node-v24.13.0-linux-x64.tar.gz" "$dest"
+	;;
+*/v24.13.0/SHASUMS256.txt) cp "$TEST_FIXTURES/SHASUMS256.txt" "$dest" ;;
 *wayforge-checksums.txt.sigstore.json)
 	if [ "${FAKE_BUNDLE_TIMEOUT:-0}" = "1" ]; then
 		# Transport failure: no status line, curl-like exit 28.
@@ -119,6 +123,31 @@ EOF
 	chmod +x "$STUB_DIR/sha256sum"
 }
 
+# setup_node_fixtures <manifest-digest>
+# Builds the Node fixture archive (bin/node stub printing v24.13.0) and its
+# SHASUMS256.txt manifest listing <manifest-digest> for the archive. Also
+# writes a failing node stub so `node_major` fails and `ensure_node` always
+# takes the provisioning path, even on hosts where /usr/bin/node is >= 18;
+# after extraction PATH is prefixed with <prefix>/node/bin, so the fixture
+# bin/node answers the post-install version check.
+setup_node_fixtures() {
+	local node_digest="$1"
+	cat >"$STUB_DIR/node" <<'EOF'
+#!/bin/sh
+echo "stub: node unavailable" >&2
+exit 1
+EOF
+	chmod +x "$STUB_DIR/node"
+	mkdir -p "$TEST_FIXTURES/node-v24.13.0-linux-x64/bin"
+	printf '#!/bin/sh\necho "v24.13.0"\n' \
+		>"$TEST_FIXTURES/node-v24.13.0-linux-x64/bin/node"
+	chmod +x "$TEST_FIXTURES/node-v24.13.0-linux-x64/bin/node"
+	tar -czf "$TEST_FIXTURES/node-v24.13.0-linux-x64.tar.gz" \
+		-C "$TEST_FIXTURES" node-v24.13.0-linux-x64
+	printf '%s  node-v24.13.0-linux-x64.tar.gz\n' "$node_digest" \
+		>"$TEST_FIXTURES/SHASUMS256.txt"
+}
+
 # write_checksums <binary-digest> <share-digest>
 # Always writes both lines: the binary entry (with dist/ prefix) and the
 # share entry.
@@ -146,12 +175,18 @@ run_full_install() {
 		*) env_args+=("$arg") ;;
 		esac
 	done
+	# WITH_NODE=1 drops --skip-node-check so Node provisioning runs against
+	# the fixture archive (set as a var on the call: WITH_NODE=1 run_full_install).
+	local skip_flag="--skip-node-check"
+	if [ "${WITH_NODE:-0}" = "1" ]; then
+		skip_flag=""
+	fi
 	if output="$(env PATH="$STUB_DIR:/usr/bin:/bin" HOME="$TEST_HOME" \
 		TEST_FIXTURES="$TEST_FIXTURES" FAKE_DIGEST="$digest" \
 		COSIGN_ARGS_LOG="$COSIGN_ARGS_LOG" "${env_args[@]}" \
 		/bin/sh "$REPO_ROOT/install/install.sh" \
 		--version 9.9.9 --url-base https://fixture.invalid \
-		--skip-node-check --prefix "$TEST_PREFIX" "${installer_args[@]}" \
+		$skip_flag --prefix "$TEST_PREFIX" "${installer_args[@]}" \
 		2>"$TEST_TMPDIR/stderr.log")"; then
 		status=0
 	else
@@ -426,6 +461,45 @@ DIGEST_BAD="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 	grep -q 'verified ${archive} checksum' "$REPO_ROOT/install/install.sh"
 }
 
+@test "install.sh provisions Node from a matching SHASUMS256.txt fixture" {
+	install_env
+	setup_node_fixtures "$DIGEST_OK"
+	write_checksums "$DIGEST_OK" "$DIGEST_OK"
+	WITH_NODE=1 run_full_install "$DIGEST_OK" --allow-unsigned
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"verified node-v24.13.0-linux-x64.tar.gz checksum"* ]]
+	[ -f "$TEST_PREFIX/node/bin/node" ]
+	[[ "$output" == *"Node.js v24.13.0 provisioned at ${TEST_PREFIX}/node"* ]]
+}
+
+@test "install.sh aborts on a mismatched Node archive digest without creating <prefix>/node" {
+	install_env
+	setup_node_fixtures "$DIGEST_BAD"
+	write_checksums "$DIGEST_OK" "$DIGEST_OK"
+	# The manifest lists the bad digest but the archive hashes (stub) to the
+	# good one, so verification must fail before any extraction.
+	WITH_NODE=1 run_full_install "$DIGEST_OK" --allow-unsigned
+	[ "$status" -eq 1 ]
+	[[ "$(run_stderr)" == *"checksum mismatch for node-v24.13.0-linux-x64.tar.gz"* ]]
+	[ ! -e "$TEST_PREFIX/node" ]
+	[ ! -e "$TEST_PREFIX/bin" ]
+	[ ! -e "$TEST_PREFIX/share" ]
+}
+
+@test "install.sh aborts when SHASUMS256.txt has no entry for the Node archive" {
+	install_env
+	setup_node_fixtures "$DIGEST_OK"
+	write_checksums "$DIGEST_OK" "$DIGEST_OK"
+	printf '%s  other-file.tar.gz\n' "$DIGEST_OK" \
+		>"$TEST_FIXTURES/SHASUMS256.txt"
+	WITH_NODE=1 run_full_install "$DIGEST_OK" --allow-unsigned
+	[ "$status" -eq 1 ]
+	[[ "$(run_stderr)" == *"SHASUMS256.txt has no entry for node-v24.13.0-linux-x64.tar.gz"* ]]
+	[ ! -e "$TEST_PREFIX/node" ]
+	[ ! -e "$TEST_PREFIX/bin" ]
+	[ ! -e "$TEST_PREFIX/share" ]
+}
+
 @test "install.sh rejects share archives with path traversal" {
 	install_env
 	stub_cosign
@@ -440,6 +514,49 @@ DIGEST_BAD="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 	[ "$status" -eq 1 ]
 	[[ "$(run_stderr)" == *"share archive contains unsafe paths; aborting without changes"* ]]
 	[ ! -e "$TEST_PREFIX/bin" ]
+}
+
+# The release share archive is built from regular files/directories only, so
+# any link entry is refused; the Node archive is exempt (it legitimately
+# contains internal symlinks) and stays covered by SHASUMS256.txt checks.
+@test "install.sh rejects share archives containing hardlink entries" {
+	install_env
+	stub_cosign
+	write_checksums "$DIGEST_OK" "$DIGEST_OK"
+	rm -f "$TEST_FIXTURES/wayforge-share-9.9.9.tar.gz"
+	printf 'regular' >"$TEST_FIXTURES/share/base/regular.txt"
+	ln "$TEST_FIXTURES/share/base/regular.txt" "$TEST_FIXTURES/share/hard.txt" ||
+		skip "cannot create hardlinks on this host"
+	tar -czf "$TEST_FIXTURES/wayforge-share-9.9.9.tar.gz" \
+		-C "$TEST_FIXTURES/share" base VERSION hard.txt
+	if ! tar -tzvf "$TEST_FIXTURES/wayforge-share-9.9.9.tar.gz" | grep -Eq '^h'; then
+		skip "host tar did not store a hardlink entry"
+	fi
+	run_full_install "$DIGEST_OK"
+	[ "$status" -eq 1 ]
+	[[ "$(run_stderr)" == *"share archive contains unsafe symlink or hardlink entries"* ]]
+	[ ! -e "$TEST_PREFIX/bin" ]
+	[ ! -e "$TEST_PREFIX/share" ]
+}
+
+@test "install.sh rejects share archives containing symlink entries" {
+	install_env
+	stub_cosign
+	write_checksums "$DIGEST_OK" "$DIGEST_OK"
+	rm -f "$TEST_FIXTURES/wayforge-share-9.9.9.tar.gz"
+	ln -s base "$TEST_FIXTURES/share/sym" 2>/dev/null ||
+		skip "cannot create symlinks on this host"
+	tar -czf "$TEST_FIXTURES/wayforge-share-9.9.9.tar.gz" \
+		-C "$TEST_FIXTURES/share" base VERSION sym
+	# MSYS emulates ln -s as a copy; only run when a real link entry exists.
+	if ! tar -tzvf "$TEST_FIXTURES/wayforge-share-9.9.9.tar.gz" | grep -Eq '^l'; then
+		skip "host stored the symlink as a copy (MSYS ln -s emulation)"
+	fi
+	run_full_install "$DIGEST_OK"
+	[ "$status" -eq 1 ]
+	[[ "$(run_stderr)" == *"share archive contains unsafe symlink or hardlink entries"* ]]
+	[ ! -e "$TEST_PREFIX/bin" ]
+	[ ! -e "$TEST_PREFIX/share" ]
 }
 
 @test "install.sh aborts on a missing cosign bundle in the signed era" {

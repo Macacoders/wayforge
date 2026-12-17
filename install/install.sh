@@ -74,11 +74,11 @@ Options:
   --skip-node-check Skip Node.js detection and provisioning.
   --no-modify-path  Do not write wayforge PATH blocks to ~/.bashrc or
                     ~/.zshrc (install) or remove them (uninstall).
-  --allow-unsigned  Continue when the signed checksum bundle cannot be
-                    verified (older releases only by default; signed-era
-                    releases require this explicit opt-in).
-                    Env equivalent: WAYFORGE_ALLOW_UNSIGNED=1 (only the
-                    literal value 1 enables the opt-in).
+  --allow-unsigned  Older releases warn and continue by default; signed-era
+                    releases require this explicit opt-in to continue when
+                    the signed checksum bundle cannot be verified.
+                    Env equivalent: the literal WAYFORGE_ALLOW_UNSIGNED=1
+                    (only the value 1 enables the opt-in).
   --url-base <base> Test override for the download base URL.
   -h, --help        Show this help message.
 EOF
@@ -310,6 +310,17 @@ sha256_file() {
 # callers can refuse extraction before writing anything outside the target.
 archive_is_unsafe() {
 	tar -tzf "$1" | grep -Eq '(^/|(^|/)\.\.(/|$))'
+}
+
+# share_archive_has_links <tar-file>
+# Returns 0 when the archive lists a symlink or hardlink entry. Uses the
+# verbose listing (`tar -tvzf`) and matches the leading mode character
+# (`l` symlink, `h` hardlink), which GNU and BSD tar both emit; plain
+# `tar -tzf` does not expose entry types. Applied only to the release share
+# archive (built from regular files/directories), never to the Node.js
+# archive, which legitimately contains internal symlinks.
+share_archive_has_links() {
+	tar -tvzf "$1" | grep -Eq '^[lh]'
 }
 
 # version_ge <a> <b>
@@ -683,6 +694,15 @@ run_install() {
 	# directory creation, or file moves).
 	if archive_is_unsafe "$TMP_SHARE"; then
 		echo "error: share archive contains unsafe paths; aborting without changes" >&2
+		exit 1
+	fi
+
+	# The release share archive contains only regular files/directories; any
+	# link entry is unexpected and refused before prefix mutation. The Node
+	# archive is exempt (it legitimately contains internal symlinks) and stays
+	# covered by SHASUMS256.txt verification and the name check above.
+	if share_archive_has_links "$TMP_SHARE"; then
+		echo "error: share archive contains unsafe symlink or hardlink entries; aborting without changes" >&2
 		exit 1
 	fi
 
