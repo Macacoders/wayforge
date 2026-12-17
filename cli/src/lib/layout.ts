@@ -7,6 +7,17 @@ export const ARTIFACT_ROOT = '.agents'
 /** Legacy installed tree written by earlier installer versions. */
 export const LEGACY_ARTIFACT_ROOT = '.opencode'
 
+/** Claude Code projection root (generated build artifacts, never source). */
+export const CLAUDE_ROOT = '.claude'
+/** Claude Code subagent directory. */
+export const CLAUDE_AGENT_DIR = '.claude/agents'
+/** Claude Code command directory. */
+export const CLAUDE_COMMAND_DIR = '.claude/commands'
+/** Claude Code skill directory. */
+export const CLAUDE_SKILLS_DIR = '.claude/skills'
+/** Claude Code memory entrypoint that imports `AGENTS.md`. */
+export const CLAUDE_MEMORY_FILE = 'CLAUDE.md'
+
 /** Categories installed into the artifact tree. */
 export const CONTENT_CATEGORIES = [
 	'agents',
@@ -21,31 +32,115 @@ type ContentCategory = (typeof CONTENT_CATEGORIES)[number]
 export type InputCategory = 'config' | 'permissions'
 
 /** Runtime-specific native directory used to reach the artifact tree. */
-export const RUNTIME_POINTER_DIRS: Record<Runtime, string> = {
+export const RUNTIME_POINTER_DIRS: Partial<Record<Runtime, string>> = {
 	opencode: '.opencode',
 	kilocode: '.kilo',
 }
 
-/** Generated runtime config filename. */
-const CONFIG_FILES: Record<Runtime, string> = {
-	opencode: 'opencode.jsonc',
-	kilocode: 'kilo.jsonc',
+/** Runtimes that emit a generated config file (Claude projects native files). */
+export type ConfigRuntime = Exclude<Runtime, 'claude'>
+
+/** Top-level config key names a runtime expects in its generated config. */
+export type RuntimeShapeKeys = Record<
+	'agents' | 'providers' | 'plugins' | 'permissions',
+	string
+>
+
+/** Runtime-specific shape of the generated config file. */
+export interface RuntimeShape {
+	/** Generated runtime config filename. */
+	configFile: string
+	/** JSON schema URL referenced by the generated config. */
+	schemaUrl: string
+	/** Top-level key names used by the runtime's config schema. */
+	keys: RuntimeShapeKeys
+	// ponytail: temporal — no production consumer until Plan B (#278) switches plugin emission to this descriptor
+	/** Repo-relative plugin entrypoints, POSIX separators. */
+	pluginEntries: readonly string[]
+	/** Minimum OpenCode major version; undefined when not applicable. */
+	minimumOpenCodeMajor?: number
+}
+
+function pluginEntry(name: string, file?: string): string {
+	return file
+		? `./${ARTIFACT_ROOT}/plugins/${name}/${file}`
+		: `./${ARTIFACT_ROOT}/plugins/${name}`
+}
+
+/** Runtime-specific config shape data; the single source of truth. */
+export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
+	opencode: {
+		configFile: 'opencode.jsonc',
+		schemaUrl: 'https://opencode.ai/config.json',
+		keys: {
+			agents: 'agents',
+			providers: 'providers',
+			plugins: 'plugins',
+			permissions: 'permissions',
+		},
+		pluginEntries: [
+			pluginEntry('ponytail'),
+			pluginEntry('session-tracker'),
+			pluginEntry('token-counter'),
+			pluginEntry('wayforge-update'),
+		],
+		minimumOpenCodeMajor: 2,
+	},
+	kilocode: {
+		configFile: 'kilo.jsonc',
+		schemaUrl: 'https://app.kilo.ai/config.json',
+		keys: {
+			agents: 'agent',
+			providers: 'provider',
+			plugins: 'plugin',
+			permissions: 'permission',
+		},
+		pluginEntries: [
+			pluginEntry('ponytail', 'ponytail.mjs'),
+			pluginEntry('session-tracker', 'index.js'),
+			pluginEntry('token-counter', 'index.js'),
+			pluginEntry('wayforge-update', 'kilo.js'),
+		],
+	},
 }
 
 /** Every supported runtime. */
-export const RUNTIMES = Object.keys(CONFIG_FILES) as Runtime[]
+export const RUNTIMES: Runtime[] = ['opencode', 'kilocode', 'claude']
 
-/** Repo-relative generated config path for a runtime. */
-export function configFileFor(runtime: Runtime): string {
-	return CONFIG_FILES[runtime]
+/** True when a runtime emits a generated config file. */
+export function isConfigRuntime(runtime: Runtime): runtime is ConfigRuntime {
+	return runtime in RUNTIME_SHAPES
+}
+
+/** Repo-relative generated config path for a runtime, or null when the runtime has no generated config file (Claude projects native files instead). */
+export function configFileFor(runtime: Runtime): string | null {
+	return isConfigRuntime(runtime) ? RUNTIME_SHAPES[runtime].configFile : null
+}
+
+/** Schema URL referenced by a runtime's generated config. */
+export function schemaUrlFor(runtime: Runtime): string {
+	if (!isConfigRuntime(runtime)) {
+		throw new Error(`runtime '${runtime}' has no generated config`)
+	}
+	return RUNTIME_SHAPES[runtime].schemaUrl
+}
+
+// ponytail: temporal — test-only accessor until Plan B (#278) wires plugin emission
+/** Plugin entrypoints for a runtime, as a fresh array. */
+export function pluginEntriesFor(runtime: Runtime): string[] {
+	if (!isConfigRuntime(runtime)) {
+		throw new Error(`runtime '${runtime}' has no generated config`)
+	}
+	return [...RUNTIME_SHAPES[runtime].pluginEntries]
 }
 
 /** Categories reached through a runtime directory pointer. */
 export const POINTER_CATEGORIES = ['agents', 'commands'] as const
 
-/** Repo-relative pointer directories for a runtime. */
+/** Repo-relative pointer directories for a runtime; empty for projection runtimes like Claude. */
 export function pointerPathsFor(runtime: Runtime): string[] {
 	const root = RUNTIME_POINTER_DIRS[runtime]
+	if (!root) return []
 	return POINTER_CATEGORIES.map((category) => `${root}/${category}`)
 }
 

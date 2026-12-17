@@ -1,0 +1,5 @@
+{
+  "name": "wayforge-update",
+  "type": "module",
+  "main": "index.js"
+}

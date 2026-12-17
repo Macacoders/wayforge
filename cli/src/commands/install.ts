@@ -1,7 +1,7 @@
 import path from 'path'
 import fs from 'fs-extra'
 import { MANAGED_DIR_MARKER, ManifestContext } from '../lib/context.js'
-import { ensureDir, readFileOrDefault, rm } from '../lib/files.js'
+import { readFileOrDefault, rm } from '../lib/files.js'
 import {
 	initManagedManifest,
 	finalizeManagedManifest,
@@ -13,7 +13,7 @@ import {
 	syncManagedPathFromManifest,
 	walkFiles,
 } from '../lib/manifest.js'
-import { promptYesNo } from '../lib/prompt.js'
+import { isInteractive, promptYesNo } from '../lib/prompt.js'
 import {
 	findUnmanagedConflicts,
 	resolveUnmanagedConflicts,
@@ -26,8 +26,15 @@ import {
 import {
 	parseProviders,
 	validateFreeTierRuntime,
+	validateClaudeModel,
 	validateModelOverride,
+	rejectClaudeSmallModel,
 } from '../lib/providers.js'
+import {
+	expectedClaudePaths,
+	pruneStaleClaudePaths,
+	syncClaudeSurface,
+} from '../lib/claude.js'
 import {
 	syncGeneratedOpenCodeJsonc,
 	isLayoutStaleConfig,
@@ -37,8 +44,11 @@ import { trackInstalledProject } from '../lib/tracking.js'
 import { cloneRef } from '../lib/git.js'
 import { resolveSourceDir } from '../lib/source-dir.js'
 import { checkNode } from '../lib/prereq.js'
+import { assertRuntimeSupported } from '../lib/runtime-version.js'
 import {
 	ARTIFACT_ROOT,
+	CLAUDE_MEMORY_FILE,
+	CLAUDE_ROOT,
 	CONTENT_CATEGORIES,
 	LEGACY_ARTIFACT_ROOT,
 	RUNTIMES,
@@ -117,22 +127,39 @@ export async function doInstall(
 
 	const installRef = options.ref || 'develop'
 
-	const selected = parseProviders(options.providers)
-	validateFreeTierRuntime(selected, options.runtime)
-	validateModelOverride(options.model, '--model', selected)
-	validateModelOverride(options.smallModel, '--small-model', selected)
+	// Claude Code manages authentication itself: providers are ignored and the
+	// model is a Claude alias/ID, not a `<provider>/<model>` pair.
+	let genOpts: GenerateOptions | undefined
+	if (options.runtime === 'claude') {
+		rejectClaudeSmallModel(options.smallModel)
+		validateClaudeModel(options.model, '--model')
+		options.claudeModel = options.model ?? 'inherit'
+	} else {
+		const selected = parseProviders(options.providers)
+		validateFreeTierRuntime(selected, options.runtime)
+		validateModelOverride(options.model, '--model', selected)
+		validateModelOverride(options.smallModel, '--small-model', selected)
 
-	const genOpts: GenerateOptions = {
-		runtime: options.runtime,
-		selected,
-		modelOverride: options.model,
-		smallModelOverride: options.smallModel,
-		sourceDir,
+		const support = assertRuntimeSupported(options.runtime)
+		if (!support.ok) {
+			ctx.log(support.message)
+			process.exit(1)
+		} else if (support.warning) {
+			ctx.log(support.warning)
+		}
+
+		genOpts = {
+			runtime: options.runtime,
+			selected,
+			modelOverride: options.model,
+			smallModelOverride: options.smallModel,
+			sourceDir,
+		}
 	}
 
 	initManagedManifest(repo, version, options.ref || undefined, ctx)
 
-	const conflicts = findUnmanagedConflicts(repo, sourceDir)
+	const conflicts = findUnmanagedConflicts(repo, sourceDir, options.runtime)
 	ctx.overrideUnmanaged = await resolveUnmanagedConflicts(
 		conflicts,
 		ctx,
@@ -157,6 +184,9 @@ export async function doInstall(
 			// at plugin/skills paths the migration just deleted.
 			for (const runtime of RUNTIMES) {
 				const configFile = configFileFor(runtime)
+				// Projection runtimes (Claude) have no generated config file.
+				if (!configFile) continue
+				if (!genOpts) continue
 				const configPath = path.join(repo, configFile)
 				const exists = fs.pathExistsSync(configPath)
 				const selectedRuntime = runtime === options.runtime
@@ -183,6 +213,14 @@ export async function doInstall(
 			}
 
 			for (const relPath of manifestPaths) {
+				if (
+					relPath === CLAUDE_MEMORY_FILE ||
+					relPath.startsWith(`${CLAUDE_ROOT}/`)
+				) {
+					// The Claude surface is re-projected wholesale below; the
+					// generic manifest loop only handles `.agents` content.
+					continue
+				}
 				if (isPointerPath(relPath)) {
 					if (isValidRuntimePointer(repo, relPath)) {
 						managedTrackFile(path.join(repo, relPath), ctx)
@@ -247,6 +285,10 @@ export async function doInstall(
 				collectLegacyResiduals(repo, options.runtime),
 				ctx,
 			)
+			if (options.runtime === 'claude') {
+				syncClaudeSurface(repo, sourceDir, options.claudeModel, ctx)
+				pruneStaleClaudePaths(repo, expectedClaudePaths(sourceDir), ctx)
+			}
 			const blockedPointers = ensureRuntimePointers(
 				repo,
 				options.runtime,
@@ -262,7 +304,9 @@ export async function doInstall(
 		}
 	}
 
-	syncGeneratedOpenCodeJsonc(repo, options.runtime, genOpts, ctx)
+	if (genOpts) {
+		syncGeneratedOpenCodeJsonc(repo, options.runtime, genOpts, ctx)
+	}
 	syncManagedFile(
 		path.join(sourceDir, 'base', 'AGENTS.md'),
 		path.join(repo, 'AGENTS.md'),
@@ -283,49 +327,12 @@ export async function doInstall(
 		)
 	}
 
+	if (options.runtime === 'claude') {
+		syncClaudeSurface(repo, sourceDir, options.claudeModel, ctx)
+		pruneStaleClaudePaths(repo, expectedClaudePaths(sourceDir), ctx)
+	}
+
 	const blockedPointers = ensureRuntimePointers(repo, options.runtime, ctx)
-
-	const appYml = path.join(repo, '.gh-config', 'app.yml')
-	ensureDir(path.dirname(appYml), ctx)
-	if (options.ghAppClientId) {
-		const content = `# GitHub App Client ID for OAuth Device Flow.\n# Generated by wayforge installer.\nclient_id: ${options.ghAppClientId}\n`
-		if (ctx.dryRun) {
-			ctx.log(`DRY-RUN: would write GitHub App Client ID to ${appYml}`)
-		} else {
-			fs.writeFileSync(appYml, content)
-			ctx.log(`wrote GitHub App Client ID to ${appYml}`)
-		}
-	} else if (!fs.pathExistsSync(appYml)) {
-		const template = `# GitHub App Client ID for OAuth Device Flow.\n# \n# To enable issue management with /issue:\n#   1. Go to https://github.com/settings/apps -> New GitHub App\n#   2. Set permissions: Issues (Read & Write), Pull Requests (Read & Write)\n#   3. Under "Identifying and authorizing users", enable Device Flow\n#   4. Save, copy the Client ID (starts with "Iv1")\n#   5. Install the app on this repository/organization\n#   6. Uncomment and fill in below:\n# client_id: \n`
-		if (ctx.dryRun) {
-			ctx.log(
-				`DRY-RUN: would write GitHub App Client ID template to ${appYml}`,
-			)
-		} else {
-			fs.writeFileSync(appYml, template)
-			ctx.log(
-				`created GitHub App Client ID template at ${appYml} (fill in your Client ID)`,
-			)
-		}
-	}
-
-	// ponytail: temporal — remove this warning block once all users have upgraded past July 2026
-	const legacyHosts = path.join(repo, '.gh-config', 'hosts.yml')
-	const legacyConfig = path.join(repo, '.gh-config', '_config.yml')
-	if (fs.pathExistsSync(legacyHosts)) {
-		ctx.log(
-			`[WARNING] Legacy PAT file detected: ${legacyHosts}. ` +
-				`Auth is now handled by GitHub App Device Flow (gh-app-auth.ts). ` +
-				`Consider removing this file manually if you no longer need PAT-based auth.`,
-		)
-	}
-	if (fs.pathExistsSync(legacyConfig)) {
-		ctx.log(
-			`[WARNING] Legacy PAT file detected: ${legacyConfig}. ` +
-				`Auth is now handled by GitHub App Device Flow (gh-app-auth.ts). ` +
-				`Consider removing this file manually if you no longer need PAT-based auth.`,
-		)
-	}
 
 	trackInstalledProject(repo, version, installRef, ctx)
 	finalizeManagedManifest(repo, ctx)
@@ -369,6 +376,7 @@ function finalizeBlocked(
 ): void {
 	if (blockedPointers.length === 0) {
 		ctx.log(`repo bootstrap complete for: ${repo}`)
+		showIssueCredentialAdvisory()
 		return
 	}
 	if (ctx.dryRun) {
@@ -379,6 +387,19 @@ function finalizeBlocked(
 	}
 	if (cleanupFn) cleanupFn()
 	process.exit(1)
+}
+
+/**
+ * Point the user at the two supported credential sources for `/issue`; the
+ * installer no longer registers a GitHub App or writes `.gh-config/app.yml`.
+ */
+function showIssueCredentialAdvisory(): void {
+	if (!isInteractive()) return
+	console.log('\nTo use /issue, set GITHUB_TOKEN to a fine-grained PAT with:')
+	console.log(
+		'  Issues: read/write, Pull requests: read/write, Contents: read',
+	)
+	console.log('  Or run gh auth login for machine-wide GitHub credentials.')
 }
 
 // ponytail: temporal — the legacy `.opencode` migration helpers below are
@@ -431,8 +452,8 @@ function pruneEmptyDirs(dir: string, ctx: ManifestContext): void {
  * Non-managed files still under the legacy tree. Managed files are excluded so
  * a dry-run reports the same residuals it would leave after a real cleanup.
  * Paths under this runtime's pointer directories are excluded too, because
- * `ensureRuntimePointers` already reports them (ponytail: resolved rung 2 —
- * both share the pointer list declared in `layout.ts`).
+ * `ensureRuntimePointers` already reports them (both share the pointer list
+ * declared in `layout.ts`).
  */
 function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 	const root = path.join(repo, LEGACY_ARTIFACT_ROOT)

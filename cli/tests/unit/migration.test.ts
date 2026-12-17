@@ -47,10 +47,12 @@ describe('legacy .opencode migration', () => {
 		fs.mkdirpSync(repo)
 		previousHome = process.env.WAYFORGE_HOME
 		process.env.WAYFORGE_HOME = sourceDir
+		vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '2.2.5')
 	})
 
 	afterEach(() => {
 		vi.restoreAllMocks()
+		vi.unstubAllEnvs()
 		if (previousHome === undefined) {
 			delete process.env.WAYFORGE_HOME
 		} else {
@@ -254,7 +256,11 @@ describe('legacy .opencode migration', () => {
 			expect(config).toContain(
 				'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
 			)
-			expect(config).toContain('"skills": ["./.agents/skills"]')
+			expect(config).toContain(
+				configPath === kiloConfig
+					? '"skills": { "paths": ["./.agents/skills"] }'
+					: '"skills": ["./.agents/skills"]',
+			)
 			expect(config).not.toContain('.opencode/')
 		}
 	})

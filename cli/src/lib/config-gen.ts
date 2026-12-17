@@ -7,8 +7,10 @@ import { validateFreeTierRuntime, resolveDefaultModels } from './providers.js'
 import {
 	LEGACY_ARTIFACT_ROOT,
 	PLUGIN_ENTRY,
+	RUNTIME_SHAPES,
 	SKILLS_CONFIG_PATH,
 	configFileFor,
+	schemaUrlFor,
 	sourceDirFor,
 } from './layout.js'
 import { isManagedOpenCodeFile } from './manifest.js'
@@ -84,9 +86,12 @@ export function buildProviderBlockJson(
 		)
 	}
 
-	if (selected.includes('laberit')) {
+	if (selected.includes('openai-compatible')) {
 		fragments.push(
-			readFragment(sourceDir, 'providers/laberit-provider-block.jsonc'),
+			readFragment(
+				sourceDir,
+				'providers/openai-compatible-provider-block.jsonc',
+			),
 		)
 	}
 
@@ -126,21 +131,21 @@ export function buildAgentBlockJson(
 		)
 	} else if (
 		selected.includes('opencode-go') &&
-		selected.includes('laberit')
+		selected.includes('openai-compatible')
 	) {
 		fragment = readFragment(
 			sourceDir,
-			'agents/balanced-opencode-go-laberit-agent-block.jsonc',
+			'agents/balanced-opencode-go-openai-compatible-agent-block.jsonc',
 		)
 	} else if (selected.length === 1 && selected[0] === 'github-copilot') {
 		fragment = readFragment(
 			sourceDir,
 			'agents/balanced-github-copilot-only-agent-block.jsonc',
 		)
-	} else if (selected.length === 1 && selected[0] === 'laberit') {
+	} else if (selected.length === 1 && selected[0] === 'openai-compatible') {
 		fragment = readFragment(
 			sourceDir,
-			'agents/balanced-laberit-only-agent-block.jsonc',
+			'agents/balanced-openai-compatible-only-agent-block.jsonc',
 		)
 	} else if (selected.length === 1 && selected[0] === 'opencode-go') {
 		fragment = readFragment(
@@ -191,10 +196,7 @@ export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 		finalSmallModel = opts.smallModelOverride
 	}
 
-	const schemaUrl =
-		opts.runtime === 'opencode'
-			? 'https://opencode.ai/config.json'
-			: 'https://app.kilo.ai/config.json'
+	const schemaUrl = schemaUrlFor(opts.runtime)
 
 	const enabledProvidersJson = buildEnabledProvidersJson(
 		opts.selected,
@@ -211,6 +213,12 @@ export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 		opts.runtime,
 	)
 	const agentSection = agentBlock ? `${agentBlock},\n  ` : ''
+	// Kilo expects `skills` as an object with `paths`; a bare array is
+	// rejected as ConfigInvalidError. OpenCode keeps the array form.
+	const skillsLine =
+		opts.runtime === 'opencode'
+			? `"skills": ["${SKILLS_CONFIG_PATH}"],`
+			: `"skills": { "paths": ["${SKILLS_CONFIG_PATH}"] },`
 
 	return `${MANAGED_OPENCODE_HEADER}
 {
@@ -224,7 +232,7 @@ export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 ${providerBlock}
   },
   "plugin": ["${PLUGIN_ENTRY}"],
-  "skills": ["${SKILLS_CONFIG_PATH}"],
+  ${skillsLine}
   "permission": {
     "skill": {
       "*": "allow"
@@ -232,6 +240,13 @@ ${providerBlock}
   }
 }
 `
+}
+
+function isLegacyLayoutContent(content: string): boolean {
+	return (
+		content.includes(`${LEGACY_ARTIFACT_ROOT}/`) ||
+		!content.includes('"skills"')
+	)
 }
 
 /**
@@ -243,10 +258,51 @@ export function isLayoutStaleConfig(filePath: string): boolean {
 	if (!isManagedOpenCodeFile(filePath)) {
 		return false
 	}
+	return isLegacyLayoutContent(fs.readFileSync(filePath, 'utf8'))
+}
+
+// ponytail: debt — regex is content-wide, not top-level-scoped; it can match
+// nested keys such as AgentConfig.permission. Scope before wiring
+// isRuntimeConfigStale in Plan B (#278).
+/** Exact top-level key match: `"key":` with closing quote, not a substring. */
+function hasExactKey(content: string, key: string): boolean {
+	return new RegExp(`"${key}"\\s*:`).test(content)
+}
+
+// ponytail: temporal — unwired until Plan B (#278) lands V2 config emission
+/**
+ * Runtime-aware staleness check for wayforge-managed configs. Beyond the
+ * legacy-layout checks shared with `isLayoutStaleConfig`, an OpenCode config
+ * is stale when it lacks any native V2 key or still carries a V1 singular
+ * key. Kilo configs are only judged by the shared checks for as long as
+ * Kilo stays V1.
+ *
+ * Not wired into install yet: Plan B calls this after V2 config generation
+ * lands (issue #278), so refreshing an OpenCode config does not regenerate
+ * the current V1 shape and immediately judge it stale again.
+ */
+export function isRuntimeConfigStale(
+	runtime: Runtime,
+	filePath: string,
+): boolean {
+	if (!isManagedOpenCodeFile(filePath)) {
+		return false
+	}
 	const content = fs.readFileSync(filePath, 'utf8')
+	if (isLegacyLayoutContent(content)) {
+		return true
+	}
+	if (runtime !== 'opencode') {
+		return false
+	}
+	// Required native V2 keys for OpenCode and the V1 singular keys for
+	// kilocode come from the descriptor; Kilo stays V1, revisit if it ships
+	// V2 (issue #277).
+	const requiredKeys = Object.values(RUNTIME_SHAPES.opencode.keys)
+	const legacyKeys = Object.values(RUNTIME_SHAPES.kilocode.keys)
 	return (
-		content.includes(`${LEGACY_ARTIFACT_ROOT}/`) ||
-		!content.includes('"skills"')
+		requiredKeys.some((key) => !hasExactKey(content, key)) ||
+		legacyKeys.some((key) => hasExactKey(content, key))
 	)
 }
 
@@ -257,6 +313,7 @@ export function syncGeneratedOpenCodeJsonc(
 	ctx: ManifestContext,
 ): void {
 	const configFile = configFileFor(runtime)
+	if (!configFile) return
 	const dst = path.join(repo, configFile)
 	const parent = path.dirname(dst)
 
