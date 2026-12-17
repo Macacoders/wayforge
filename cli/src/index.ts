@@ -41,7 +41,7 @@ program
 		new Command()
 			.createOption(
 				'--runtime <name>',
-				'Runtime to configure: opencode (default), kilocode, or claude. Claude Code manages authentication itself; for claude, --model accepts a Claude alias (sonnet, opus, haiku, fable), inherit, or a full Claude model ID instead of <provider>/<model>.',
+				'Runtime to configure: opencode (OpenCode 2.x), kilocode (Kilo Code 1.x-compatible), or claude. Claude Code manages authentication itself; for claude, --model accepts a Claude alias (sonnet, opus, haiku, fable), inherit, or a full Claude model ID instead of <provider>/<model>.',
 			)
 			.choices(['opencode', 'kilocode', 'claude'])
 			.default('opencode'),

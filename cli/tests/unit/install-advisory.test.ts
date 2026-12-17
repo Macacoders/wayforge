@@ -27,6 +27,7 @@ describe('issue credential advisory', () => {
 		repo = path.join(tmpDir, 'repo')
 		fs.mkdirpSync(repo)
 		vi.stubEnv('WAYFORGE_HOME', sourceDir)
+		vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '2.2.5')
 	})
 
 	afterEach(() => {

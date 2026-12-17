@@ -22,6 +22,13 @@ export function parseSemver(value: string): ParsedVersion | null {
 	}
 }
 
+/** Parse the leading major version from a version string (e.g. `v18.0.0`). */
+export function parseMajorVersion(version: string): number | undefined {
+	const match = /^v?(\d+)/.exec(version.trim())
+	if (!match) return undefined
+	return Number(match[1])
+}
+
 export function compareVersions(a: string, b: string): number {
 	const va = parseSemver(a)
 	const vb = parseSemver(b)

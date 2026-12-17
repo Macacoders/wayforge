@@ -1,12 +1,7 @@
 import { execFileSync } from 'child_process'
+import { parseMajorVersion } from './version.js'
 
 export const MIN_NODE_MAJOR = 18
-
-export function parseNodeMajor(version: string): number | undefined {
-	const match = /^v?(\d+)/.exec(version.trim())
-	if (!match) return undefined
-	return Number(match[1])
-}
 
 export function checkNode(opts?: {
 	runner?: (cmd: string, args: string[]) => string
@@ -24,7 +19,7 @@ export function checkNode(opts?: {
 		return { ok: false, reason: 'not found' }
 	}
 
-	const major = parseNodeMajor(version)
+	const major = parseMajorVersion(version)
 	if (major === undefined) {
 		return { ok: false, reason: 'not found' }
 	}
