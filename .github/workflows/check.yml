@@ -25,5 +25,5 @@ jobs:
 
       - name: Run checks
         env:
-          WAYFORGE_OPENCODE_VERSION: '2.2.5'
+          WAYFORGE_OPENCODE_VERSION: '2.6.1'
         run: make check

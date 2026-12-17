@@ -10,11 +10,12 @@ import {
 	assertRuntimeSupported,
 } from '../../src/lib/runtime-version.js'
 
-describe('detectOpenCodeVersion', () => {
-	beforeEach(() => {
-		vi.unstubAllEnvs()
-	})
+beforeEach(() => {
+	vi.unstubAllEnvs()
+	vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '')
+})
 
+describe('detectOpenCodeVersion', () => {
 	it('prefers a non-empty env override', () => {
 		const result = detectOpenCodeVersion({
 			env: { WAYFORGE_OPENCODE_VERSION: '2.2.5' },
@@ -98,10 +99,6 @@ describe('detectOpenCodeVersion', () => {
 })
 
 describe('assertRuntimeSupported', () => {
-	beforeEach(() => {
-		vi.unstubAllEnvs()
-	})
-
 	it('passes with an env override at 2.x', () => {
 		const result = assertRuntimeSupported('opencode', {
 			env: { WAYFORGE_OPENCODE_VERSION: '2.2.5' },
