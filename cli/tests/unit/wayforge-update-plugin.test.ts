@@ -333,34 +333,11 @@ describe('createNotifier', () => {
     version?: string | null
   }
 
-  async function enabledFixture(extra: FixtureOptions = {}) {
-    const { version = '1.0.2', ...overrides } = extra
-    const dir = await makeTempDir()
-    const prefix = await makeTempDir()
-    const cachePath = path.join(dir, 'update-notifier.json')
-    if (version !== null) await writeVersionFile(prefix, version)
-    const spies = fsSpies()
-    const client = makeClient()
-    const notifier = makeNotifier({
-      client,
-      env: baseEnv(),
-      cachePath,
-      installPrefix: prefix,
-      fetchImpl: redirectFetch('v1.0.3'),
-      readFile: spies.readFile,
-      writeFile: spies.writeFile,
-      rename: spies.rename,
-      unlink: spies.unlink,
-      ...overrides,
-    })
-    return { dir, prefix, cachePath, spies, client, notifier }
-  }
-
-  function notifierFor(
+  function notifierOptions(
     fixture: { cachePath: string; prefix: string; spies: ReturnType<typeof fsSpies> },
     extra: Partial<NotifierOptions> = {},
-  ) {
-    return makeNotifier({
+  ): NotifierOptions {
+    return {
       client: makeClient(),
       env: baseEnv(),
       cachePath: fixture.cachePath,
@@ -371,7 +348,28 @@ describe('createNotifier', () => {
       rename: fixture.spies.rename,
       unlink: fixture.spies.unlink,
       ...extra,
-    })
+    }
+  }
+
+  async function enabledFixture(extra: FixtureOptions = {}) {
+    const { version = '1.0.2', ...overrides } = extra
+    const dir = await makeTempDir()
+    const prefix = await makeTempDir()
+    const cachePath = path.join(dir, 'update-notifier.json')
+    if (version !== null) await writeVersionFile(prefix, version)
+    const spies = fsSpies()
+    const client = makeClient()
+    const notifier = makeNotifier(
+      notifierOptions({ cachePath, prefix, spies }, { client, ...overrides }),
+    )
+    return { dir, prefix, cachePath, spies, client, notifier }
+  }
+
+  function notifierFor(
+    fixture: { cachePath: string; prefix: string; spies: ReturnType<typeof fsSpies> },
+    extra: Partial<NotifierOptions> = {},
+  ) {
+    return makeNotifier(notifierOptions(fixture, extra))
   }
 
   it('does nothing when the gate is disabled (no cache read, no fetch, no toast)', async () => {

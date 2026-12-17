@@ -57,9 +57,7 @@ check-node:
 	@echo "==> Prettier"
 	@cd cli && npx prettier --check src/
 	@echo "==> Plugin syntax check"
-	@node --check base/plugins/wayforge-update/core.js
-	@node --check base/plugins/wayforge-update/index.js
-	@node --check base/plugins/wayforge-update/kilo.js
+	@$(foreach f,$(wildcard base/plugins/wayforge-update/*.js),node --check "$(f)" && )echo "Plugin syntax checks passed."
 	@echo "Node checks passed."
 
 fix-node:
