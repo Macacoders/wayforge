@@ -67,9 +67,11 @@ cosign verify-blob wayforge-checksums.txt \
 
 ```powershell
 Invoke-WebRequest -Uri https://github.com/Macacoders/wayforge/releases/latest/download/wayforge-checksums.txt.sigstore.json -OutFile wayforge-checksums.txt.sigstore.json
+if (-not (Get-Command cosign -ErrorAction SilentlyContinue)) { throw 'cosign is required to verify the manifest bundle' }
 cosign verify-blob wayforge-checksums.txt --bundle wayforge-checksums.txt.sigstore.json `
   --certificate-identity 'https://github.com/Macacoders/wayforge/.github/workflows/release.yml@refs/heads/main' `
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+if ($LASTEXITCODE -ne 0) { throw 'cosign verification failed' }
 ```
 
 Verification policy:

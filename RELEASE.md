@@ -148,10 +148,13 @@ sh install.sh --dry-run && sh install.sh
 
 ```powershell
 $b='https://github.com/Macacoders/wayforge/releases/latest/download'; 'install.ps1','wayforge-checksums.txt','wayforge-checksums.txt.sigstore.json' | % { iwr "$b/$_" -OutFile $_ -UseBasicParsing }
+if (-not (Get-Command cosign -ErrorAction SilentlyContinue)) { throw 'cosign is required to verify the checksum manifest' }
 cosign verify-blob wayforge-checksums.txt --bundle wayforge-checksums.txt.sigstore.json --certificate-identity 'https://github.com/Macacoders/wayforge/.github/workflows/release.yml@refs/heads/main' --certificate-oidc-issuer https://token.actions.githubusercontent.com
 if ($LASTEXITCODE -ne 0) { throw 'cosign verification failed' }
 $e=(Get-Content wayforge-checksums.txt | Select-String '  install\.ps1$').Line.Split()[0]; if((Get-FileHash install.ps1 -Algorithm SHA256).Hash -ne $e.ToUpper()){throw 'checksum mismatch'}
-powershell -ExecutionPolicy Bypass -File install.ps1 -DryRun; powershell -ExecutionPolicy Bypass -File install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1 -DryRun
+if ($LASTEXITCODE -ne 0) { throw 'dry run failed' }
+powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 See [docs/security/installer-trust.md](docs/security/installer-trust.md) for cosign bundle verification and the full trust model.

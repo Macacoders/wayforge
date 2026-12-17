@@ -9,15 +9,17 @@ required_gates:
 
 # PR #272 review remediation: signed-era install verification and Windows cosign checks
 
+> **Amended 2026-12-17:** the cosign ADR referenced by this plan was renumbered from ADR-0048 to ADR-0050 (ADR-0048 went to the Claude Code runtime projection); all references below use the current `ADR-0050-cosign-keyless-checksum-bundle.md` numbering. Task bodies are unchanged.
+
 **Goal:** Close review items 1 and 2 of PR #272 by making the quick-start verify the manifest bundle before trusting it, making both installers fail closed for releases at or after the first signed release (with an explicit `--allow-unsigned` / `-AllowUnsigned` opt-in), verifying the cosign bundle on Windows, and reconciling the docs and ADRs with the new contract.
 
-**Architecture:** A hardcoded `COSIGN_REQUIRED_FROM` cutoff (`1.1.0`) classifies each target release as signed-era or legacy. Signed-era releases require cosign plus a valid `.sigstore.json` bundle before any asset hash is checked; a missing cosign, missing bundle, or missing manifest aborts unless the operator opts out. Legacy releases keep the current hash-only fallback. `install.ps1` gains the same matrix by shelling out to `cosign verify-blob` (no new managed dependency). README/RELEASE move `cosign verify-blob` ahead of the installer hash check and execution, and ADR-0048/ADR-0035 record the contract change.
+**Architecture:** A hardcoded `COSIGN_REQUIRED_FROM` cutoff (`1.1.0`) classifies each target release as signed-era or legacy. Signed-era releases require cosign plus a valid `.sigstore.json` bundle before any asset hash is checked; a missing cosign, missing bundle, or missing manifest aborts unless the operator opts out. Legacy releases keep the current hash-only fallback. `install.ps1` gains the same matrix by shelling out to `cosign verify-blob` (no new managed dependency). README/RELEASE move `cosign verify-blob` ahead of the installer hash check and execution, and ADR-0050/ADR-0035 record the contract change.
 
 **Tech Stack:** POSIX `sh` (`install/install.sh`), PowerShell 5.1 (`install/install.ps1`), cosign v3.1.4 bundles, bats, Pester, Markdown docs/ADRs.
 
 **Scope classification:** `multi-task` (4 tasks; two independent installer surfaces plus docs and ADR/release-note reconciliation)
 
-**Task budget rationale:** Four independently reviewable slices are required: (1) POSIX policy and its bats suite, (2) Windows policy and its Pester suite, (3) user-facing bootstrap/policy docs, and (4) durable decision records plus release notes. Tasks 1 and 2 cannot be combined without mixing two runtimes and two test harnesses; task 4 must land in the same merge as tasks 1-3 because ADR-0035/ADR-0048 currently document the old warn-and-continue contract.
+**Task budget rationale:** Four independently reviewable slices are required: (1) POSIX policy and its bats suite, (2) Windows policy and its Pester suite, (3) user-facing bootstrap/policy docs, and (4) durable decision records plus release notes. Tasks 1 and 2 cannot be combined without mixing two runtimes and two test harnesses; task 4 must land in the same merge as tasks 1-3 because ADR-0035/ADR-0050 currently document the old warn-and-continue contract.
 
 ## Starting state (important)
 
@@ -39,7 +41,7 @@ Assumption: implementers continue from this worktree (recommended) rather than r
 4. **Legacy releases keep the old fallback.** Below the cutoff, cosign absent or bundle 404 warns and continues hash-only, matching Issue #271's historical acceptance criteria.
 5. **Windows verifies automatically.** `install.ps1` downloads the bundle and runs `cosign verify-blob` when cosign is present; the manual command remains documented for users without cosign, but Windows is no longer "manual only".
 6. **Bootstrap trusts the bundle before the manifest.** README/RELEASE run `cosign verify-blob` on `wayforge-checksums.txt` **before** the installer hash check and before executing the installer. This makes cosign a documented prerequisite for signed-era installs.
-7. **ADRs are amended, not superseded.** ADR-0048 gets an updated matrix and a new cutoff/opt-in decision; ADR-0035 Decisions 11, 13, and 14 are amended with `**Amended**: 2026-11-03`, preserving `Status: Accepted`.
+7. **ADRs are amended, not superseded.** ADR-0050 gets an updated matrix and a new cutoff/opt-in decision; ADR-0035 Decisions 11, 13, and 14 are amended with `**Amended**: 2026-11-03`, preserving `Status: Accepted`.
 8. **Issue #271 acceptance criteria are updated** from "warn and continue" to the cutoff contract; maintainer authorization was granted on 2026-11-03.
 
 ## Repository facts the implementer needs
@@ -52,7 +54,7 @@ Assumption: implementers continue from this worktree (recommended) rather than r
 - `RELEASE.md` lines 119-139 (install commands) and lines 291-295 (checksums/verification policy) still describe hash-only bootstrap, the regexp pin, and warn-and-continue.
 - `docs/security/installer-trust.md` lines 45-79 (verification policy) and lines 81-91 ("What signing proves" / non-goals) still say warn-and-continue and "Windows manual only".
 - `docs/ai/architecture.md` lines 10, 30, and 35 describe hash-only bootstrap, warn-and-continue, and Windows manual verification.
-- `docs/ai/decisions/ADR-0048-cosign-keyless-checksum-bundle.md` Decision 3 matrix (lines 18-28) and Decision 4/5 (lines 30-32); no `**Amended**` header yet.
+- `docs/ai/decisions/ADR-0050-cosign-keyless-checksum-bundle.md` Decision 3 matrix (lines 18-28) and Decision 4/5 (lines 30-32); no `**Amended**` header yet.
 - `docs/ai/decisions/ADR-0035-one-shot-cli-installer.md` Decision 11 (line 60) says nodejs.org checksum verification is out of scope; Decision 13 (line 62) documents the 404 fail-open fallback; Decision 14 (line 64) still says regexp pin, warn-and-continue, and `install.ps1` manual-only.
 - `CHANGELOG.md` `[Unreleased]` lines 14-32: the `install.sh` entry still says warn-and-continue and needs the new contract.
 - `docs/ai/logs/2026-11.md` exists (created in `cb6870b`); the 2026-11-03 entry needs the policy change appended.
@@ -68,7 +70,7 @@ Assumption: implementers continue from this worktree (recommended) rather than r
 ## Open-PR coordination
 
 - **#283 (Issue #240, SignPath denial):** removes `.signpath/artifact-configuration.xml` and `CODE_SIGNING_POLICY.md`, rewrites the README signing claim, adds `docs/security/windows-code-signing.md`, and edits `README.md`, `RELEASE.md`, `CHANGELOG.md`, and `docs/ai/logs/2026-11.md`. It does **not** implement cosign verification on Windows, so it does not satisfy review item 2. Merge order matters: if #283 lands first, rebase and keep the "Windows artifacts remain unsigned" posture while adding the cosign requirement. If #272 lands first, #283 must preserve the new bundle-verification text.
-- **#274 (Issue #239, update notifier):** adds `docs/ai/decisions/ADR-0048-runtime-update-notifier.md`, colliding with our `ADR-0048-cosign-keyless-checksum-bundle.md`. Ours was created 2026-10-30; the notifier ADR is newer, so it should renumber (e.g., 0049) when it rebases. Also edits `docs/ai/logs/2026-11.md`.
+- **#274 (Issue #239, update notifier):** adds the update-notifier ADR, then numbered 0048, colliding with our cosign ADR; the notifier ADR is newer, so it renumbers (e.g., 0049) when it rebases. Also edits `docs/ai/logs/2026-11.md`.
 - **#280 (OpenCode V2 foundation)** and **#274** both add `docs/ai/logs/2026-11.md`; **#276** edits `README.md` step 3. Resolve the monthly log append-only (keep every PR's dated entry) and expect README conflicts against this plan's quick-start rewrite.
 
 ## Tasks
@@ -183,7 +185,7 @@ Expected: no stale policy language, `make check` green.
 **Objective:** Record the contract change durably and reconcile the release notes and memory log, including the outstanding ADR-0035 inconsistencies from `cb6870b`.
 
 **Files:**
-- Modify: `docs/ai/decisions/ADR-0048-cosign-keyless-checksum-bundle.md`
+- Modify: `docs/ai/decisions/ADR-0050-cosign-keyless-checksum-bundle.md`
 - Modify: `docs/ai/decisions/ADR-0035-one-shot-cli-installer.md`
 - Modify: `CHANGELOG.md` (`[Unreleased]` lines 14-32)
 - Modify: `docs/ai/logs/2026-11.md`
@@ -191,15 +193,15 @@ Expected: no stale policy language, `make check` green.
 
 **Step 1: Establish expected behaviour**
 
-ADR-0048's matrix reflects signed-era fail-closed and the cutoff/opt-in; ADR-0035 Decisions 11, 13, and 14 stop claiming node checksums are out of scope, the 404 fallback is unconditional, the identity is a regexp, or Windows is manual-only. The changelog states the breaking install requirement. The log records the review remediation and validation evidence.
+ADR-0050's matrix reflects signed-era fail-closed and the cutoff/opt-in; ADR-0035 Decisions 11, 13, and 14 stop claiming node checksums are out of scope, the 404 fallback is unconditional, the identity is a regexp, or Windows is manual-only. The changelog states the breaking install requirement. The log records the review remediation and validation evidence.
 
 **Step 2: Add or update validation**
 
-Grep checks: ADR-0048 contains `COSIGN_REQUIRED_FROM`/cutoff language and no `warn and continue` row for signed-era; ADR-0035 contains `**Amended**: 2026-11-03` and no `regexp` in Decision 14; `rg -n "warn-and-continue|does not require cosign" CHANGELOG.md docs/ai/decisions` returns only historical/legacy statements.
+Grep checks: ADR-0050 contains `COSIGN_REQUIRED_FROM`/cutoff language and no `warn and continue` row for signed-era; ADR-0035 contains `**Amended**: 2026-11-03` and no `regexp` in Decision 14; `rg -n "warn-and-continue|does not require cosign" CHANGELOG.md docs/ai/decisions` returns only historical/legacy statements.
 
 **Step 3: Write minimal implementation**
 
-- ADR-0048: rewrite Decision 3's matrix; add Decision 6 for the cutoff, `--allow-unsigned`, and Windows automatic verification; add a `**Amended**: 2026-11-03` header line; update Consequences (cosign becomes a prerequisite for signed-era installs).
+- ADR-0050: rewrite Decision 3's matrix; add Decision 6 for the cutoff, `--allow-unsigned`, and Windows automatic verification; add a `**Amended**: 2026-11-03` header line; update Consequences (cosign becomes a prerequisite for signed-era installs).
 - ADR-0035: add `**Amended**: 2026-11-03`; amend Decision 11 (node checksum now verified), Decision 13 (manifest 404 fails closed inside the signed era), and Decision 14 (exact identity, fail-closed matrix, Windows verification).
 - CHANGELOG: replace the warn-and-continue sentence with the signed-era requirement and the opt-out. Describe the behavior change without naming or announcing the release version (the version is declared on merge to `main`).
 - `docs/ai/logs/2026-11.md`: append the policy change, files touched, and validation evidence.
@@ -212,7 +214,7 @@ Expected: all green; ADR/doc greps show the new contract.
 
 **Step 5: Commit**
 
-`git add docs/ai/decisions/ADR-0048-cosign-keyless-checksum-bundle.md docs/ai/decisions/ADR-0035-one-shot-cli-installer.md CHANGELOG.md docs/ai/logs/2026-11.md`
+`git add docs/ai/decisions/ADR-0050-cosign-keyless-checksum-bundle.md docs/ai/decisions/ADR-0035-one-shot-cli-installer.md CHANGELOG.md docs/ai/logs/2026-11.md`
 `git commit -m "docs(adr): record signed-era installer verification (Issue #271)"`
 
 ## Validation ownership
@@ -230,6 +232,6 @@ Expected: all green; ADR/doc greps show the new contract.
 
 ## Required gates
 
-- `architect_review: true` — the verification contract and ADR-0048/ADR-0035 decisions change; the trust boundary moves from "warn and continue" to fail-closed for signed-era releases.
+- `architect_review: true` — the verification contract and ADR-0050/ADR-0035 decisions change; the trust boundary moves from "warn and continue" to fail-closed for signed-era releases.
 - `memory_update: true` — `docs/ai/logs/2026-11.md`, ADRs, architecture, and changelog must be updated in the same merge.
 - Human release rehearsal remains the final gate and is not an agent validation.
