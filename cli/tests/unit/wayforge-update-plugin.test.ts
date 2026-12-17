@@ -59,6 +59,43 @@ function makeClient() {
   return { tui: { showToast: vi.fn(async () => undefined) } }
 }
 
+const EXPECTED_TOAST = {
+  body: {
+    message:
+      'wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.',
+    variant: 'info',
+  },
+}
+
+function expectNoOp(
+  result: { checked: boolean; notified: boolean },
+  fetchMock: ReturnType<typeof redirectFetch>,
+  client: ReturnType<typeof makeClient>,
+) {
+  expect(result).toMatchObject({ checked: false, notified: false })
+  expect(fetchMock).not.toHaveBeenCalled()
+  expect(client.tui.showToast).not.toHaveBeenCalled()
+}
+
+function gatedFetch() {
+  let releaseFetch: () => void = () => undefined
+  let signalFetchEntered: () => void = () => undefined
+  const fetchEntered = new Promise<void>((resolve) => {
+    signalFetchEntered = resolve
+  })
+  const fetchImpl = vi.fn(() => {
+    signalFetchEntered()
+    return new Promise<Response>((resolve) => {
+      releaseFetch = () => resolve(redirectResponse('v1.0.3'))
+    })
+  }) as unknown as typeof fetch
+  return { fetchImpl, fetchEntered, release: () => releaseFetch() }
+}
+
+function sessionCreated() {
+  return { event: { type: 'session.created', properties: {} } }
+}
+
 /** Real fs wrappers as spies so call counts can be asserted. */
 function fsSpies() {
   return {
@@ -292,11 +329,16 @@ describe('createNotifier', () => {
     }
   }
 
-  async function enabledFixture(extra: Partial<NotifierOptions> = {}) {
+  interface FixtureOptions extends Partial<NotifierOptions> {
+    version?: string | null
+  }
+
+  async function enabledFixture(extra: FixtureOptions = {}) {
+    const { version = '1.0.2', ...overrides } = extra
     const dir = await makeTempDir()
     const prefix = await makeTempDir()
     const cachePath = path.join(dir, 'update-notifier.json')
-    await writeVersionFile(prefix, '1.0.2')
+    if (version !== null) await writeVersionFile(prefix, version)
     const spies = fsSpies()
     const client = makeClient()
     const notifier = makeNotifier({
@@ -309,15 +351,32 @@ describe('createNotifier', () => {
       writeFile: spies.writeFile,
       rename: spies.rename,
       unlink: spies.unlink,
-      ...extra,
+      ...overrides,
     })
     return { dir, prefix, cachePath, spies, client, notifier }
+  }
+
+  function notifierFor(
+    fixture: { cachePath: string; prefix: string; spies: ReturnType<typeof fsSpies> },
+    extra: Partial<NotifierOptions> = {},
+  ) {
+    return makeNotifier({
+      client: makeClient(),
+      env: baseEnv(),
+      cachePath: fixture.cachePath,
+      installPrefix: fixture.prefix,
+      fetchImpl: redirectFetch('v1.0.3'),
+      readFile: fixture.spies.readFile,
+      writeFile: fixture.spies.writeFile,
+      rename: fixture.spies.rename,
+      unlink: fixture.spies.unlink,
+      ...extra,
+    })
   }
 
   it('does nothing when the gate is disabled (no cache read, no fetch, no toast)', async () => {
     const { cachePath, spies, client, notifier } = await enabledFixture({
       env: {},
-      fetchImpl: redirectFetch('v1.0.3'),
     })
     const result = await notifier.checkAndNotify()
     expect(result).toMatchObject({ checked: false, notified: false })
@@ -331,11 +390,7 @@ describe('createNotifier', () => {
     'runs the check when WAYFORGE_UPDATE_CHECK=%s',
     async (value) => {
       const { client, notifier } = await enabledFixture({
-        env: {
-          WAYFORGE_UPDATE_CHECK: value,
-          WAYFORGE_NOTIFIER_TEST: '1',
-          WAYFORGE_RELEASE_ROOT: RELEASE_ROOT,
-        },
+        env: { ...baseEnv(), WAYFORGE_UPDATE_CHECK: value },
       })
       const result = await notifier.checkAndNotify()
       expect(result.checked).toBe(true)
@@ -347,88 +402,49 @@ describe('createNotifier', () => {
     const { client, notifier } = await enabledFixture()
     await notifier.checkAndNotify()
     expect(client.tui.showToast).toHaveBeenCalledTimes(1)
-    expect(client.tui.showToast).toHaveBeenCalledWith({
-      body: {
-        message:
-          'wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.',
-        variant: 'info',
-      },
-    })
+    expect(client.tui.showToast).toHaveBeenCalledWith(EXPECTED_TOAST)
   })
 
   it('shows no toast for equal versions', async () => {
-    const dir = await makeTempDir()
-    const prefix = await makeTempDir()
-    await writeVersionFile(prefix, '1.0.3')
-    const client = makeClient()
-    const notifier = makeNotifier({
-      client,
-      env: baseEnv(),
-      cachePath: path.join(dir, 'c.json'),
-      installPrefix: prefix,
-      fetchImpl: redirectFetch('v1.0.3'),
-      readFile: fsReadFile,
-      writeFile,
-    })
+    const { client, notifier } = await enabledFixture({ version: '1.0.3' })
     const result = await notifier.checkAndNotify()
     expect(result).toMatchObject({ checked: true, updateAvailable: false, notified: false })
     expect(client.tui.showToast).not.toHaveBeenCalled()
   })
 
   it('does not repeat the toast once notifiedVersion is persisted', async () => {
-    const { client, cachePath, notifier } = await enabledFixture()
-    await notifier.checkAndNotify()
-    const first = await readCacheFile(cachePath)
+    const fixture = await enabledFixture()
+    await fixture.notifier.checkAndNotify()
+    const first = await readCacheFile(fixture.cachePath)
     expect(first.notifiedVersion).toBe('v1.0.3')
 
     // New notifier instance (fresh process) reading the persisted cache.
     const client2 = makeClient()
-    const notifier2 = makeNotifier({
-      client: client2,
-      env: baseEnv(),
-      cachePath,
-      fetchImpl: redirectFetch('v1.0.3'),
-      readFile: fsReadFile,
-      writeFile,
-    })
+    const notifier2 = notifierFor(fixture, { client: client2 })
     await notifier2.checkAndNotify()
     expect(client2.tui.showToast).not.toHaveBeenCalled()
   })
 
   it('fresh cache performs no network request; stale cache fetches once', async () => {
-    const { cachePath, notifier, client } = await enabledFixture()
-    await notifier.checkAndNotify()
-    expect(client.tui.showToast).toHaveBeenCalledTimes(1)
+    const fixture = await enabledFixture()
+    await fixture.notifier.checkAndNotify()
+    expect(fixture.client.tui.showToast).toHaveBeenCalledTimes(1)
 
     // Fresh cache: no second fetch, no second toast.
     const fetchMock = redirectFetch('v1.0.3')
     const client2 = makeClient()
-    const notifier2 = makeNotifier({
-      client: client2,
-      env: baseEnv(),
-      cachePath,
-      fetchImpl: fetchMock,
-      readFile: fsReadFile,
-      writeFile,
-    })
+    const notifier2 = notifierFor(fixture, { client: client2, fetchImpl: fetchMock })
     await notifier2.checkAndNotify()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(client2.tui.showToast).not.toHaveBeenCalled()
 
     // Stale cache: fetch called once against the test release root.
-    const stale = await readCacheFile(cachePath)
+    const stale = await readCacheFile(fixture.cachePath)
     stale.lastChecked = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
     stale.notifiedVersion = null
-    await writeCacheFile(cachePath, stale)
+    await writeCacheFile(fixture.cachePath, stale)
     const fetchMock3 = redirectFetch('v1.0.3')
-    const notifier3 = makeNotifier({
-      client: makeClient(),
-      env: baseEnv(),
-      cachePath,
-      fetchImpl: fetchMock3,
-      readFile: fsReadFile,
-      writeFile,
-    })
+    const notifier3 = notifierFor(fixture, { fetchImpl: fetchMock3 })
     await notifier3.checkAndNotify()
     expect(fetchMock3).toHaveBeenCalledTimes(1)
     expect(fetchMock3).toHaveBeenCalledWith(
@@ -438,43 +454,21 @@ describe('createNotifier', () => {
   })
 
   it('no-ops when the VERSION file is missing, even when enabled', async () => {
-    const dir = await makeTempDir()
-    const prefix = await makeTempDir()
     const fetchMock = redirectFetch('v1.0.3')
-    const client = makeClient()
-    const notifier = makeNotifier({
-      client,
-      env: baseEnv(),
-      cachePath: path.join(dir, 'c.json'),
-      installPrefix: prefix,
+    const { client, notifier } = await enabledFixture({
+      version: null,
       fetchImpl: fetchMock,
-      readFile: fsReadFile,
-      writeFile,
     })
-    const result = await notifier.checkAndNotify()
-    expect(result).toMatchObject({ checked: false, notified: false })
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(client.tui.showToast).not.toHaveBeenCalled()
+    expectNoOp(await notifier.checkAndNotify(), fetchMock, client)
   })
 
   it('no-ops on an unparseable VERSION file', async () => {
-    const dir = await makeTempDir()
-    const prefix = await makeTempDir()
-    const versionDir = path.join(prefix, 'share', 'wayforge')
-    await mkdir(versionDir, { recursive: true })
-    await writeFile(path.join(versionDir, 'VERSION'), 'garbage', 'utf8')
     const fetchMock = redirectFetch('v1.0.3')
-    const notifier = makeNotifier({
-      env: baseEnv(),
-      cachePath: path.join(dir, 'c.json'),
-      installPrefix: prefix,
+    const { client, notifier } = await enabledFixture({
+      version: 'garbage',
       fetchImpl: fetchMock,
-      readFile: fsReadFile,
-      writeFile,
     })
-    const result = await notifier.checkAndNotify()
-    expect(result.checked).toBe(false)
-    expect(fetchMock).not.toHaveBeenCalled()
+    expectNoOp(await notifier.checkAndNotify(), fetchMock, client)
   })
 
   it('tolerates a missing showToast API', async () => {
@@ -531,41 +525,24 @@ describe('createNotifier', () => {
   })
 
   it('in-flight guard prevents duplicate concurrent checks', async () => {
-    let releaseFetch: () => void = () => undefined
-    let signalFetchEntered: () => void = () => undefined
-    const fetchEntered = new Promise<void>((resolve) => {
-      signalFetchEntered = resolve
-    })
-    const gatedFetch = vi.fn(() => {
-      // Signal synchronously that the mock has been entered.
-      signalFetchEntered()
-      return new Promise((resolve) => {
-        releaseFetch = () => resolve(redirectResponse('v1.0.3'))
-      }) as Promise<Response>
-    }) as unknown as typeof fetch
-    const { client, notifier } = await enabledFixture({ fetchImpl: gatedFetch })
+    const { fetchImpl, fetchEntered, release } = gatedFetch()
+    const { client, notifier } = await enabledFixture({ fetchImpl })
 
     const first = notifier.checkAndNotify()
     const second = notifier.checkAndNotify()
     // Wait deterministically until run() has actually reached the fetch.
     await fetchEntered
-    releaseFetch()
+    release()
     await Promise.all([first, second])
 
-    expect(gatedFetch).toHaveBeenCalledTimes(1)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
     expect(client.tui.showToast).toHaveBeenCalledTimes(1)
   })
 
   it('uses WAYFORGE_VERSION over the VERSION file in test mode', async () => {
-    const dir = await makeTempDir()
-    const client = makeClient()
-    const notifier = makeNotifier({
-      client,
+    const { client, notifier } = await enabledFixture({
+      version: null,
       env: { ...baseEnv(), WAYFORGE_VERSION: '1.0.2' },
-      cachePath: path.join(dir, 'c.json'),
-      fetchImpl: redirectFetch('v1.0.3'),
-      readFile: fsReadFile,
-      writeFile,
     })
     const result = await notifier.checkAndNotify()
     expect(result).toMatchObject({ notified: true })
@@ -573,22 +550,12 @@ describe('createNotifier', () => {
   })
 
   it('ignores WAYFORGE_VERSION without the test flag and uses the VERSION file', async () => {
-    const dir = await makeTempDir()
-    const prefix = await makeTempDir()
-    await writeVersionFile(prefix, '1.0.2')
-    const client = makeClient()
-    const notifier = makeNotifier({
-      client,
+    const { client, notifier } = await enabledFixture({
       env: {
         WAYFORGE_UPDATE_CHECK: '1',
         WAYFORGE_RELEASE_ROOT: RELEASE_ROOT,
         WAYFORGE_VERSION: '9.9.9',
       },
-      cachePath: path.join(dir, 'c.json'),
-      installPrefix: prefix,
-      fetchImpl: redirectFetch('v1.0.3'),
-      readFile: fsReadFile,
-      writeFile,
     })
     const result = await notifier.checkAndNotify()
     expect(result).toMatchObject({ notified: true })
@@ -601,38 +568,21 @@ describe('createNotifier', () => {
   })
 
   it('no-ops on an invalid test-mode WAYFORGE_VERSION', async () => {
-    const dir = await makeTempDir()
     const fetchMock = redirectFetch('v1.0.3')
-    const client = makeClient()
-    const notifier = makeNotifier({
-      client,
+    const { client, notifier } = await enabledFixture({
+      version: null,
       env: { ...baseEnv(), WAYFORGE_VERSION: 'garbage' },
-      cachePath: path.join(dir, 'c.json'),
       fetchImpl: fetchMock,
-      readFile: fsReadFile,
-      writeFile,
     })
-    const result = await notifier.checkAndNotify()
-    expect(result).toMatchObject({ checked: false, notified: false })
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(client.tui.showToast).not.toHaveBeenCalled()
+    expectNoOp(await notifier.checkAndNotify(), fetchMock, client)
   })
 
   it('ignores WAYFORGE_RELEASE_ROOT in production and uses the constant root', async () => {
-    const dir = await makeTempDir()
-    const prefix = await makeTempDir()
-    await writeVersionFile(prefix, '1.0.2')
     const fetchMock = redirectFetch('v1.0.3')
-    const client = makeClient()
-    const notifier = makeNotifier({
-      client,
+    const { client, notifier } = await enabledFixture({
       // Gate enabled but no WAYFORGE_NOTIFIER_TEST: the override is ignored.
       env: { WAYFORGE_UPDATE_CHECK: '1', WAYFORGE_RELEASE_ROOT: RELEASE_ROOT },
-      cachePath: path.join(dir, 'c.json'),
-      installPrefix: prefix,
       fetchImpl: fetchMock,
-      readFile: fsReadFile,
-      writeFile,
     })
     const result = await notifier.checkAndNotify()
     expect(result).toMatchObject({ checked: true, notified: true })
@@ -723,8 +673,16 @@ describe('entrypoints', () => {
     return dir
   }
 
-  function sessionCreated() {
-    return { event: { type: 'session.created', properties: {} } }
+  async function expectToastAfterSession(
+    hooks: { event: (input: unknown) => unknown },
+    client: ReturnType<typeof makeClient>,
+  ) {
+    await hooks.event(sessionCreated())
+    // Fire-and-forget: the toast lands asynchronously after the hook returns.
+    await vi.waitFor(() => {
+      expect(client.tui.showToast).toHaveBeenCalledTimes(1)
+    })
+    expect(client.tui.showToast).toHaveBeenCalledWith(EXPECTED_TOAST)
   }
 
   it('OpenCode server() returns an event hook and toasts on session.created', async () => {
@@ -735,19 +693,7 @@ describe('entrypoints', () => {
 
     const hooks = await opencodeServer({ client } as never)
     expect(typeof hooks.event).toBe('function')
-
-    await hooks.event(sessionCreated())
-    // Fire-and-forget: the toast lands asynchronously after the hook returns.
-    await vi.waitFor(() => {
-      expect(client.tui.showToast).toHaveBeenCalledTimes(1)
-    })
-    expect(client.tui.showToast).toHaveBeenCalledWith({
-      body: {
-        message:
-          'wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.',
-        variant: 'info',
-      },
-    })
+    await expectToastAfterSession(hooks, client)
   })
 
   it('OpenCode event hook ignores non-session.created events', async () => {
@@ -764,18 +710,8 @@ describe('entrypoints', () => {
 
   it('OpenCode event hook returns before the fetch resolves (fire-and-forget)', async () => {
     await entrypointEnv()
-    let releaseFetch: () => void = () => undefined
-    let signalFetchEntered: () => void = () => undefined
-    const fetchEntered = new Promise<void>((resolve) => {
-      signalFetchEntered = resolve
-    })
-    const gatedFetch = vi.fn(() => {
-      signalFetchEntered()
-      return new Promise((resolve) => {
-        releaseFetch = () => resolve(redirectResponse('v1.0.3'))
-      }) as Promise<Response>
-    }) as unknown as typeof fetch
-    vi.stubGlobal('fetch', gatedFetch)
+    const { fetchImpl, fetchEntered, release } = gatedFetch()
+    vi.stubGlobal('fetch', fetchImpl)
     const client = makeClient()
 
     const hooks = await opencodeServer({ client } as never)
@@ -784,7 +720,7 @@ describe('entrypoints', () => {
     await fetchEntered
     expect(client.tui.showToast).not.toHaveBeenCalled()
 
-    releaseFetch()
+    release()
     await vi.waitFor(() => {
       expect(client.tui.showToast).toHaveBeenCalledTimes(1)
     })
@@ -801,18 +737,7 @@ describe('entrypoints', () => {
     expect(typeof kiloPlugin.server).toBe('function')
 
     const hooks = kiloPlugin.server({ client } as never)
-    await hooks.event(sessionCreated())
-    // Fire-and-forget: the toast lands asynchronously after the hook returns.
-    await vi.waitFor(() => {
-      expect(client.tui.showToast).toHaveBeenCalledTimes(1)
-    })
-    expect(client.tui.showToast).toHaveBeenCalledWith({
-      body: {
-        message:
-          'wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.',
-        variant: 'info',
-      },
-    })
+    await expectToastAfterSession(hooks, client)
   })
 
   it('Kilo event hook respects the disabled gate', async () => {
@@ -860,17 +785,7 @@ describe('entrypoints', () => {
       const client = makeClient()
 
       const hooks = await load({ client } as never)
-      await hooks.event(sessionCreated())
-      await vi.waitFor(() => {
-        expect(client.tui.showToast).toHaveBeenCalledTimes(1)
-      })
-      expect(client.tui.showToast).toHaveBeenCalledWith({
-        body: {
-          message:
-            'wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.',
-          variant: 'info',
-        },
-      })
+      await expectToastAfterSession(hooks, client)
       expect(existsSync(cachePath)).toBe(true)
       const cache = JSON.parse(await fsReadFile(cachePath, 'utf8'))
       expect(cache.notifiedVersion).toBe('v1.0.3')

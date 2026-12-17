@@ -36,23 +36,16 @@ export function parseSemver(value) {
 }
 
 function compareVersions(a, b) {
-  const va = parseSemver(a);
-  const vb = parseSemver(b);
-  if (!va || !vb) {
-    throw new Error(`Invalid semver: ${!va ? a : b}`);
-  }
-  if (va.major !== vb.major) return va.major - vb.major;
-  if (va.minor !== vb.minor) return va.minor - vb.minor;
-  if (va.patch !== vb.patch) return va.patch - vb.patch;
-  return 0;
+  return (
+    a.major - b.major || a.minor - b.minor || a.patch - b.patch
+  );
 }
 
 export function isNewer(current, candidate) {
-  try {
-    return compareVersions(candidate, current) > 0;
-  } catch {
-    return false;
-  }
+  const currentParsed = parseSemver(current);
+  const candidateParsed = parseSemver(candidate);
+  if (!currentParsed || !candidateParsed) return false;
+  return compareVersions(candidateParsed, currentParsed) > 0;
 }
 
 /**
@@ -70,7 +63,7 @@ export function isUpdateCheckEnabled(env) {
 /**
  * Test-only seam gate: `WAYFORGE_RELEASE_ROOT`, `WAYFORGE_NOTIFIER_CACHE`,
  * and `WAYFORGE_VERSION` are honored only when `WAYFORGE_NOTIFIER_TEST=1`.
- * In production they are ignored (ADR-0049).
+ * In production they are ignored (ADR-0050).
  */
 function isNotifierTestMode(env) {
   return env?.WAYFORGE_NOTIFIER_TEST === "1";
@@ -79,7 +72,7 @@ function isNotifierTestMode(env) {
 /**
  * Prefix resolution mirrors the CLI: `WAYFORGE_INSTALL_DIR` when set,
  * otherwise `%LOCALAPPDATA%\wayforge` on Windows and `~/.wayforge` elsewhere.
- * `WAYFORGE_HOME` is deliberately ignored (ADR-0049).
+ * `WAYFORGE_HOME` is deliberately ignored (ADR-0050).
  */
 export function resolveInstallPrefix(env, platform = process.platform) {
   const configured = env?.WAYFORGE_INSTALL_DIR;
@@ -231,9 +224,8 @@ async function cancelBody(response) {
  * a constant — the installed version is never sent to the server.
  */
 async function resolveLatestVersion({ releaseRoot, fetchImpl }) {
-  const root = releaseRoot ?? RELEASE_ROOT;
   const doFetch = fetchImpl ?? globalThis.fetch;
-  const requestUrl = `${root}/latest`;
+  const requestUrl = `${releaseRoot}/latest`;
   const response = await doFetch(requestUrl, {
     redirect: "manual",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -242,27 +234,16 @@ async function resolveLatestVersion({ releaseRoot, fetchImpl }) {
   await cancelBody(response);
 
   const isRedirect = response.status >= 300 && response.status < 400;
-  if (!isRedirect) {
-    throw new Error(`Release lookup failed with status ${String(response.status)}`);
-  }
+  if (!isRedirect) return null;
   const location = response.headers.get("location");
-  if (!location) {
-    throw new Error(`Release lookup redirected without a Location header: ${requestUrl}`);
-  }
-  const redirectUrl = new URL(location, requestUrl);
-  const tag = parseRedirectTag(redirectUrl);
-  if (!tag) {
-    throw new Error(`Could not parse a release tag from ${redirectUrl.href}`);
-  }
-  return tag;
-}
-
-function displayVersion(version) {
-  return `v${version.replace(/^v/, "")}`;
+  if (!location) return null;
+  return parseRedirectTag(new URL(location, requestUrl));
 }
 
 export function buildToastMessage(latestVersion, installedVersion) {
-  return `wayforge ${displayVersion(latestVersion)} is available (installed ${displayVersion(installedVersion)}). Run \`wfg upgrade\` to update.`;
+  const latest = latestVersion.replace(/^v/, "");
+  const installed = installedVersion.replace(/^v/, "");
+  return `wayforge v${latest} is available (installed v${installed}). Run \`wfg upgrade\` to update.`;
 }
 
 async function showToast(client, message) {
@@ -315,58 +296,46 @@ export function createNotifier(options = {}) {
     const isFresh = cache && Number.isFinite(lastCheckedMs) && checkedAt - lastCheckedMs < CHECK_INTERVAL_MS;
 
     let latestVersion = null;
-    let fetchFailed = false;
+    let fetched = false;
     if (isFresh) {
       latestVersion = cache.latestVersion;
     } else {
+      fetched = true;
       try {
         latestVersion = await resolveLatestVersion({
           releaseRoot: resolveReleaseRoot(env),
-          current,
           fetchImpl,
         });
       } catch {
-        fetchFailed = true;
         latestVersion = null;
       }
-      // Failed lookups still advance `lastChecked` best-effort so an outage
-      // cannot add a 5-second timeout to every session.
+    }
+
+    const fetchFailed = fetched && latestVersion === null;
+    const updateAvailable = latestVersion ? isNewer(current, latestVersion) : false;
+    const shouldNotify = updateAvailable && cache?.notifiedVersion !== latestVersion;
+    if (shouldNotify) {
+      await showToast(client, buildToastMessage(latestVersion, current));
+    }
+
+    // Failed lookups still advance `lastChecked` best-effort so an outage
+    // cannot add a 5-second timeout to every session. A failed write falls
+    // back to the in-process state so one session never toasts repeatedly.
+    if (fetched || shouldNotify) {
       cache = {
         schemaVersion: SCHEMA_VERSION,
         lastChecked: new Date(checkedAt).toISOString(),
         latestVersion,
-        notifiedVersion: cache?.notifiedVersion ?? null,
+        notifiedVersion: shouldNotify ? latestVersion : (cache?.notifiedVersion ?? null),
       };
       memoryCache = cache;
       await writeCache(resolvedCachePath, cache, writeFile, rename, unlink);
-      if (fetchFailed) {
-        return { checked: true, updateAvailable: false, notified: false };
-      }
     }
 
-    const updateAvailable = latestVersion ? isNewer(current, latestVersion) : false;
-    if (!updateAvailable) {
+    if (fetchFailed) {
       return { checked: true, updateAvailable: false, notified: false };
     }
-
-    if (cache?.notifiedVersion === latestVersion) {
-      return { checked: true, updateAvailable: true, notified: false };
-    }
-
-    await showToast(client, buildToastMessage(latestVersion, current));
-
-    // Persist `notifiedVersion` best-effort; a failed write falls back to the
-    // in-process state so a single session never toasts repeatedly.
-    cache = {
-      schemaVersion: SCHEMA_VERSION,
-      lastChecked: new Date(checkedAt).toISOString(),
-      latestVersion,
-      notifiedVersion: latestVersion,
-    };
-    memoryCache = cache;
-    await writeCache(resolvedCachePath, cache, writeFile, rename, unlink);
-
-    return { checked: true, updateAvailable: true, notified: true };
+    return { checked: true, updateAvailable, notified: shouldNotify };
   }
 
   async function checkAndNotify() {
