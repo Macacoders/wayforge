@@ -7,9 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Renamed the `laberit` provider to `openai-compatible` (Issue #275). Install with `--providers openai-compatible`; model IDs are now `openai-compatible/kimi-k2.6` (was `laberit/laberit-ai-preview`), `openai-compatible/kimi-k2.5` (was `laberit/laberit-ai`), `openai-compatible/gpt-5.6-luna`, and `openai-compatible/kimi-k2.7-code`. Each neutral model key carries `id` with the endpoint's real `laberit-*` ID, so requests keep working while `/models` stays neutral; `laberit` remains only as that upstream identifier. Environment variables (`OPENAI_BASE_URL` / `OPENAI_API_KEY`), model limits, defaults, and agent pins are unchanged. There is no `laberit` alias; re-run `wfg install --repo <path> --providers openai-compatible --force` to migrate existing installs. See ADR-0049.
+
+### Fixed
+
+- Kilo Code now accepts the generated `kilo.jsonc`: the `skills` entry uses Kilo's `{ "paths": ["..."] }` shape instead of the OpenCode array, which Kilo rejected as `ConfigInvalidError`. `opencode.jsonc` keeps the array form.
+
 ### Removed
 
 - Removed `install/legacy/**` (the frozen legacy Bash/PowerShell installers) and its legacy-only bats/Pester tests. `wfg` is the only supported installer. Release artifacts are unchanged. Contributors relying on the frozen source scripts lose them.
+- Removed the SignPath application artifacts (`CODE_SIGNING_POLICY.md`, `.signpath/artifact-configuration.xml`) and the README claim that Windows artifacts are Authenticode-signed. SignPath Foundation denied the project's application on 2026-11-03; Windows release artifacts are unsigned and integrity is verified with `wayforge-checksums.txt` (SHA-256). See [Windows code signing](docs/security/windows-code-signing.md).
 
 ### Fixed
 

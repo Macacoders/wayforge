@@ -211,7 +211,9 @@ describe('assertRuntimeSupported', () => {
 
 			expect(result.ok).toBe(true)
 			expect(result.ok && result.warning).toContain('could not determine')
-			expect(result.ok && result.warning).toContain('assuming OpenCode 2.x')
+			expect(result.ok && result.warning).toContain(
+				'assuming OpenCode 2.x',
+			)
 		}
 	})
 
@@ -224,18 +226,21 @@ describe('assertRuntimeSupported', () => {
 		expect(result).toEqual({ ok: true, version: '2.2.5', source: 'binary' })
 	})
 
-	it('skips detection for kilocode', () => {
-		const runner = vi.fn(() => '1.19.5')
-		const withEnv = assertRuntimeSupported('kilocode', {
-			env: { WAYFORGE_OPENCODE_VERSION: '1.19.5' },
-			runner,
-		})
-		const withoutEnv = assertRuntimeSupported('kilocode', { runner })
+	it.each(['kilocode', 'claude'] as const)(
+		'skips detection for %s',
+		(runtime) => {
+			const runner = vi.fn(() => '1.19.5')
+			const withEnv = assertRuntimeSupported(runtime, {
+				env: { WAYFORGE_OPENCODE_VERSION: '1.19.5' },
+				runner,
+			})
+			const withoutEnv = assertRuntimeSupported(runtime, { runner })
 
-		expect(withEnv).toEqual({ ok: true, source: 'assumed' })
-		expect(withoutEnv).toEqual({ ok: true, source: 'assumed' })
-		expect(runner).not.toHaveBeenCalled()
-	})
+			expect(withEnv).toEqual({ ok: true, source: 'assumed' })
+			expect(withoutEnv).toEqual({ ok: true, source: 'assumed' })
+			expect(runner).not.toHaveBeenCalled()
+		},
+	)
 })
 
 describe('default runner', () => {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process'
-import { RUNTIME_SHAPES } from './layout.js'
+import { RUNTIME_SHAPES, isConfigRuntime } from './layout.js'
 import type { Runtime } from '../types.js'
 
 export type VersionSource = 'env' | 'binary' | 'assumed'
@@ -67,7 +67,9 @@ export function assertRuntimeSupported(
 		runner?: (cmd: string, args: string[]) => string
 	},
 ): RuntimeSupport {
-	const minMajor = RUNTIME_SHAPES[runtime].minimumOpenCodeMajor
+	const minMajor = isConfigRuntime(runtime)
+		? RUNTIME_SHAPES[runtime].minimumOpenCodeMajor
+		: undefined
 	if (minMajor === undefined) {
 		return { ok: true, source: 'assumed' }
 	}

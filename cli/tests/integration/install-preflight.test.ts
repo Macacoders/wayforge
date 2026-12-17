@@ -89,7 +89,18 @@ describe('install preflight runtime gate', () => {
 		).toBe(false)
 	})
 
-	it('documents both supported runtimes in install --help', () => {
+	it('never gates the claude runtime on the OpenCode version', async () => {
+		vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '1.19.5')
+
+		await doInstall(installOptions(repo, 'claude'))
+
+		expect(fs.pathExistsSync(path.join(repo, 'CLAUDE.md'))).toBe(true)
+		expect(
+			logs.some((line) => line.includes('OpenCode 2.x is required')),
+		).toBe(false)
+	})
+
+	it('documents supported runtimes in install --help', () => {
 		const result = spawnSync(
 			process.execPath,
 			[
@@ -105,8 +116,10 @@ describe('install preflight runtime gate', () => {
 			},
 		)
 
+		const help = result.stdout.replace(/\s+/g, ' ')
 		expect(result.status).toBe(0)
-		expect(result.stdout).toContain('opencode (OpenCode 2.x)')
-		expect(result.stdout).toContain('kilocode (Kilo Code 1.x-compatible)')
+		expect(help).toContain('opencode (OpenCode 2.x)')
+		expect(help).toContain('kilocode (Kilo Code 1.x-compatible)')
+		expect(help).toContain('claude')
 	})
 })

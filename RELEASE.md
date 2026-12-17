@@ -149,6 +149,8 @@ When `--ref` is specified, the installer:
 
 Always pin to a specific tag for production consuming repositories to ensure reproducible installs.
 
+**Optional update notifier**: releases also ship the `wayforge-update` plugin under `base/plugins/wayforge-update/`, installed into `.agents/plugins/wayforge-update/` but **not registered** — default installs are unchanged and no CLI behavior changes. Users opt in by manually registering the entrypoint in the generated runtime config and setting `WAYFORGE_UPDATE_CHECK=1` (or `true`); see README's "Optional: update notifier" section and [ADR-0050](docs/ai/decisions/ADR-0050-runtime-update-notifier.md). Installer plugin selection is tracked by #273.
+
 **Note**: When a consuming repo re-installs with a newer `--ref`, the installer detects the version change via the `.wayforge-managed` file (see ADR-0009) and applies the appropriate upgrade logic.
 
 ### Install / uninstall contract
@@ -283,3 +285,7 @@ The `.github/workflows/release.yml` workflow builds and attaches the following a
 - **Checksums**: `wayforge-checksums.txt` in `sha256sum` format, covering every platform binary and both share archives. `wfg upgrade` verifies the binary and share hashes against this file before changing the installed binary or `share/wayforge` contents; a missing or mismatched checksum aborts the upgrade with no changes. The one-shot installers (`install.sh` / `install.ps1`) verify the same two hashes against this file before any install-prefix mutation; a missing or mismatched checksum aborts with the prefix untouched, while releases whose checksum asset is confirmed missing (HTTP 404) warn and install unverified (backward-compatible fallback). Any other checksum download failure (403, 5xx, timeout, TLS) aborts with the prefix untouched. `wfg update` is report-only and never mutates the install. The checksum file is strictly additive — existing artifact names are never renamed.
 
 The release workflow runs only at release time; source changes to `install/install.sh` or `install/install.ps1` are validated locally via `bash -n` and smoke tests against `--url-base` fixtures, including checksum fixtures (matching, mismatched, and missing `wayforge-checksums.txt`).
+
+### Windows artifacts are unsigned
+
+The Windows binaries (`wayforge-win32-x64.exe`, `wayforge-win32-arm64.exe`) and `install.ps1` are **unsigned** — they carry no Authenticode signature. SignPath Foundation declined the project's application, and no free public-trust signing option is viable for the current direct-download distribution. Integrity is verified with `wayforge-checksums.txt` (SHA-256). See [Windows code signing](docs/security/windows-code-signing.md).

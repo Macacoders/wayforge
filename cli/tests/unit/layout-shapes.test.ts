@@ -7,7 +7,9 @@ import {
 	pluginEntriesFor,
 	schemaUrlFor,
 } from '../../src/lib/layout.js'
-import type { Runtime } from '../../src/types.js'
+import type { ConfigRuntime } from '../../src/lib/layout.js'
+
+const CONFIG_RUNTIMES: ConfigRuntime[] = ['opencode', 'kilocode']
 
 const expected = {
 	opencode: {
@@ -42,17 +44,15 @@ const expected = {
 		],
 		minimumOpenCodeMajor: undefined,
 	},
-} satisfies Record<Runtime, object>
+} satisfies Record<ConfigRuntime, object>
 
-describe.each(RUNTIMES)('RUNTIME_SHAPES[%s]', (runtime) => {
+describe.each(CONFIG_RUNTIMES)('RUNTIME_SHAPES[%s]', (runtime) => {
 	it('matches the descriptor table', () => {
 		expect(RUNTIME_SHAPES[runtime]).toEqual(expected[runtime])
 	})
 
 	it('exposes configFileFor from the descriptor', () => {
-		expect(configFileFor(runtime)).toBe(
-			RUNTIME_SHAPES[runtime].configFile,
-		)
+		expect(configFileFor(runtime)).toBe(RUNTIME_SHAPES[runtime].configFile)
 	})
 
 	it('exposes the schema URL from the descriptor', () => {
@@ -72,8 +72,20 @@ describe.each(RUNTIMES)('RUNTIME_SHAPES[%s]', (runtime) => {
 })
 
 describe('RUNTIMES', () => {
-	it('contains exactly opencode and kilocode', () => {
-		expect(RUNTIMES).toEqual(['opencode', 'kilocode'])
+	it('contains opencode, kilocode, and claude', () => {
+		expect(RUNTIMES).toEqual(['opencode', 'kilocode', 'claude'])
+	})
+})
+
+describe('claude runtime', () => {
+	it('has no generated config descriptor', () => {
+		expect(configFileFor('claude')).toBeNull()
+		expect(() => schemaUrlFor('claude')).toThrow(
+			"runtime 'claude' has no generated config",
+		)
+		expect(() => pluginEntriesFor('claude')).toThrow(
+			"runtime 'claude' has no generated config",
+		)
 	})
 })
 
