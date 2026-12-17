@@ -226,7 +226,7 @@ function Assert-SafeZip {
     try {
         foreach ($entry in $zip.Entries) {
             $name = $entry.FullName
-            if ($name -match '^[/\\]' -or $name -match '(^|[/\\])\.\.([/\\]|$)') {
+            if ($name -match '^[/\\]' -or $name -match '^[A-Za-z]:' -or $name -match '(^|[/\\])\.\.([/\\]|$)') {
                 Write-Error "error: archive contains unsafe path '${name}'; aborting without changes" -ErrorAction Stop
             }
         }
