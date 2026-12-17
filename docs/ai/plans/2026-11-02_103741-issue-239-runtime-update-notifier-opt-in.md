@@ -16,7 +16,7 @@ required_gates:
 
 **Architecture:** Add `base/plugins/wayforge-update/**` with one shared notifier core and two thin runtime entrypoints. The core reads the installed CLI version and a plugin-owned 24-hour cache, checks the latest GitHub release only when the runtime gate enables it, and calls `client.tui.showToast(...)` once per version. Installer plugin selection is a separate follow-up in #273 and is not part of this plan.
 
-**Tech Stack:** Plain ESM JavaScript plugins (Node built-ins + global `fetch`), OpenCode plugin hooks (`export async function server`), Kilo Code plugin descriptor (`export default { id, server }`), Vitest.
+**Tech Stack:** Plain ESM JavaScript plugins (Node built-ins + global `fetch`), OpenCode plugin hooks (`export function server`), Kilo Code plugin descriptor (`export default { id, server }`), Vitest.
 
 **Scope classification:** `multi-task`
 
@@ -252,19 +252,25 @@ git commit -m "docs: document opt-in update notifier (Issue #239)"
 | Missing-toast and network-failure fallback | human |
 | ADR/memory update at closure | planner |
 
+## Validation evidence (2026-12-17)
+
+- Agent checks: `npx vitest run cli/tests/unit/wayforge-update-plugin.test.ts` green (64/64); `make check` green (22 files, 524 passed / 13 skipped; typecheck, ESLint, Prettier, `node --check` over `base/plugins/wayforge-update/*.js`, jscpd 4.09% lines / 5.14% tokens). `.github/workflows/check.yml` runs `npm ci` + `make check` on pull requests and pushes to `develop`/`main`; it passed on `8ecf9e7` (run `50050890884`). A temp install confirmed `.agents/plugins/wayforge-update/**` is copied and `opencode.jsonc` still registers only `ponytail`.
+- Partial automated headless smoke (`opencode serve` / `kilo serve` + `POST /session` against a local fake release root, temp prefix `VERSION=1.0.2`, `WAYFORGE_NOTIFIER_TEST=1`, temp cache): OpenCode 1.19.6 passed — registered + `WAYFORGE_UPDATE_CHECK=1` made exactly one request to `/releases/latest` with `User-Agent: wayforge-update-notifier`, wrote cache `latestVersion`/`notifiedVersion` `v1.0.3`, and the second session made no additional request; gate off and unregistered produced 0 requests and no cache. Kilo Code 7.3.8 gate off and unregistered produced 0 requests and no cache; registered + gate on made one request and wrote cache after the second `POST /session` in headless serve mode (the first headless session did not trigger the plugin event, observed repeatably).
+- Remaining human-owned validation: visual toast in the OpenCode TUI, Kilo Code CLI, and Kilo Code VS Code extension, plus the missing-`showToast` and unreachable-release-root fallbacks. No runtime toast support is claimed as verified until these run.
+
 ## Acceptance criteria
 
-- [ ] The notifier is implemented under `base/plugins/wayforge-update/`, with a shared core and separate OpenCode/Kilo entrypoints.
-- [ ] The check is disabled by default; only `WAYFORGE_UPDATE_CHECK=1` or `true` (trimmed, case-insensitive) enables it, and unset/empty/`0`/`false`/other values keep it disabled.
-- [ ] The shared core reads the installed version and the plugin-owned cache, checks the latest release at most once per 24 hours when enabled, and returns a clear update decision.
-- [ ] OpenCode loads the named `server` entrypoint; Kilo Code loads the default `{ id, server }` descriptor; the wrong entrypoint is never used per runtime.
-- [ ] A toast appears once per newer version, only when the gate is enabled, and points at `wfg upgrade`.
-- [ ] Network/toast/cache failures never break the session; missing toast support degrades to a no-op.
-- [ ] The plugin does not update wayforge or managed projects and does not execute remote code.
-- [ ] Tests cover the runtime gate, cache/fetch/decision logic, both entrypoints, and failure paths.
+- [x] The notifier is implemented under `base/plugins/wayforge-update/`, with a shared core and separate OpenCode/Kilo entrypoints.
+- [x] The check is disabled by default; only `WAYFORGE_UPDATE_CHECK=1` or `true` (trimmed, case-insensitive) enables it, and unset/empty/`0`/`false`/other values keep it disabled.
+- [x] The shared core reads the installed version and the plugin-owned cache, checks the latest release at most once per 24 hours when enabled, and returns a clear update decision.
+- [x] OpenCode loads the named `server` entrypoint; Kilo Code loads the default `{ id, server }` descriptor; the wrong entrypoint is never used per runtime.
+- [x] A toast appears once per newer version, only when the gate is enabled, and points at `wfg upgrade`.
+- [x] Network/toast/cache failures never break the session; missing toast support degrades to a no-op.
+- [x] The plugin does not update wayforge or managed projects and does not execute remote code.
+- [x] Tests cover the runtime gate, cache/fetch/decision logic, both entrypoints, and failure paths.
 - [ ] Manual validation passes in OpenCode and both Kilo Code surfaces (CLI and VS Code extension), or gaps are documented.
-- [ ] `make check` is green.
-- [ ] README, architecture, ADR-0050, RELEASE, and the monthly log are updated.
+- [x] `make check` is green.
+- [x] README, architecture, ADR-0050, RELEASE, and the monthly log are updated.
 
 ## Out of scope
 

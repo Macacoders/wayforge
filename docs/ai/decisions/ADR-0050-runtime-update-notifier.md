@@ -2,6 +2,7 @@
 
 Date: 2026-11-02
 Amended: 2026-11-03 (PR #274 review)
+Amended: 2026-12-17 (develop merge renumber; CI syntax gate; headless smoke evidence)
 Status: Accepted
 
 ## Context
@@ -33,7 +34,8 @@ ADR-0047 removed the automatic release notice, the 24-hour cache, `update-check.
 - **Known duplication (accepted debt):** the plugin duplicates semver parsing/comparison and the release-redirect lookup that also live in `cli/src/lib/{version,release}.ts`. Sharing would require a build step or a shared package, which the dependency-free plugin constraint forbids; the duplication is accepted and marked here rather than abstracted.
 - **Background lookup latency:** the 5-second fetch timeout happens in the background — the `session.created` hook returns before the lookup resolves — so it never blocks or delays session creation; the toast simply appears later when a newer release exists.
 - **Windows cache placement:** the plugin's default cache lives under the install prefix on Windows (`%LOCALAPPDATA%\wayforge\update-notifier.json`) because both the prefix and the user cache resolve to `%LOCALAPPDATA%\wayforge`; Unix uses the XDG cache dir. This is a coincidence of the default layout, not shared state with the CLI.
-- **Tooling coverage:** `tsc`, ESLint, and Prettier cover only `cli/src/**`; jscpd scans `**/*.ts` (so it does cover `cli/tests/**`) and ignores `base/**`. The plugin's `.js` files are outside those gates, but `make check` now runs `node --check` on all three plugin files, and correctness rests on that plus the dedicated Vitest suite (`cli/tests/unit/wayforge-update-plugin.test.ts`).
+- **Tooling coverage:** `tsc`, ESLint, and Prettier cover only `cli/src/**`; jscpd scans `**/*.ts` (so it does cover `cli/tests/**`) and ignores `base/**`. The plugin's `.js` files are outside those gates, but `make check` runs `node --check` over `base/plugins/wayforge-update/*.js` via a Make wildcard, and `.github/workflows/check.yml` runs `npm ci` + `make check` on pull requests and pushes to `develop`/`main`; correctness also rests on the dedicated Vitest suite (`cli/tests/unit/wayforge-update-plugin.test.ts`).
+- **Validation evidence (2026-12-17).** Agent checks are green: plugin tests 64/64; `make check` 22 files, 524 passed / 13 skipped, jscpd 4.09% lines / 5.14% tokens; CI Check passed on `8ecf9e7`. Partial headless smoke (`opencode serve` / `kilo serve` + `POST /session`, fake release root, temp prefix `VERSION=1.0.2`, `WAYFORGE_NOTIFIER_TEST=1`) showed OpenCode 1.19.6 registered + gate on making exactly one `/releases/latest` request with `User-Agent: wayforge-update-notifier`, writing cache `notifiedVersion: v1.0.3`, and no second-session request; gate off/unregistered produced no requests or cache. Kilo Code 7.3.8 gate off/unregistered produced no requests or cache; registered + gate on made one request and wrote cache after the second `POST /session` in headless serve mode (first session did not trigger the plugin event, observed repeatably). This smoke does not replace the human visual-toast validation.
 - **Manual validation is human-owned.** Toast behavior in OpenCode, the Kilo Code CLI, and the Kilo Code VS Code extension must be confirmed by hand; unit tests only mock the clients. This explicitly includes the unregistered-install check: with the plugin installed but not registered, no cache file is created, no network request is made, and no toast appears in OpenCode, the Kilo CLI, and Kilo VS Code. Any runtime that cannot show the toast must be documented as a gap rather than claimed as supported.
 
 ## Related
