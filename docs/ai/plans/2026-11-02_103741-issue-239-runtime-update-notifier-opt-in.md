@@ -53,7 +53,7 @@ These are binding for implementation.
    - only `1` or `true` (trimmed, case-insensitive) -> enabled.
    This is a new plugin-only flag, distinct from the `WAYFORGE_NO_UPDATE_CHECK` opt-out ADR-0047 withdrew from the CLI. It must be documented clearly in README and ADR-0050 and covered by tests.
 3. **Interim activation.** Because the installer still registers only ponytail, the plugin is installed as a file but not active. Until #273 lands, manual registration of `./.agents/plugins/wayforge-update/index.js` (opencode) or `./.agents/plugins/wayforge-update/kilo.js` (kilocode) in the generated config is the documented interim path.
-4. **The notifier owns its cache.** The shared `update-check.json` cache no longer exists (ADR-0047). The plugin writes `<user cache>/wayforge/update-notifier.json` with its own numeric schema and never reads or writes CLI state. `WAYFORGE_NOTIFIER_CACHE` is an absolute-path override honored only as a test seam (`WAYFORGE_NOTIFIER_TEST=1`); in production the real user-cache path is used. Cache writes are atomic (same-directory temp file + rename, temp cleanup on failure).
+4. **The notifier owns its cache.** The shared `update-check.json` cache no longer exists (ADR-0047). The plugin writes `<user cache>/wayforge/update-notifier.json` with its own numeric schema and never reads or writes CLI state. There are no test-only env seams: tests point `LOCALAPPDATA`/`XDG_CACHE_HOME` at temp dirs and use `WAYFORGE_INSTALL_DIR` with a temp `VERSION` file. Cache writes are atomic (same-directory temp file + rename, temp cleanup on failure).
 5. **The toast points at the current command.** The message says ``Run `wfg upgrade` to update.`` The issue's `wfg self-update` text is obsolete.
 6. **Toast text is English.** The repository's user-facing docs and CLI output are English; the Spanish example in the issue is illustrative, not binding.
 7. **No runtime package imports.** The notifier files import only Node built-ins and use global `fetch` so OpenCode and Kilo Code can load them without resolving `@opencode-ai/plugin` or `@kilocode/plugin`.
@@ -74,7 +74,7 @@ If the architect rejects the flag semantics or the plugin cache, amend Task 1 an
 
 ### Required: owner decision recorded
 
-The 2026-11-02 owner answers chose plugin-first, installer selection later (#273), and an opt-in runtime gate; the 2026-11-03 PR #274 review amended the gate to the affirmative `WAYFORGE_UPDATE_CHECK` with test-only seams. Issue #239's body was updated on 2026-11-02 to match this plan; the shared-cache and `wfg self-update` assumptions were removed.
+The 2026-11-02 owner answers chose plugin-first, installer selection later (#273), and an opt-in runtime gate; the 2026-11-03 PR #274 review amended the gate to the affirmative `WAYFORGE_UPDATE_CHECK` with test-only seams, and the 2026-12-17 ponytail cleanup removed those seams. Issue #239's body was initially updated on 2026-11-02 to match this plan and again on 2026-12-17 to remove the seam contract; the shared-cache and `wfg self-update` assumptions were removed.
 
 ### Required: human validation
 
@@ -95,13 +95,13 @@ OpenCode and both Kilo Code surfaces (CLI and VS Code extension) must be validat
 
 **Step 1: Establish expected behaviour**
 
-- `createNotifier({ client, env, cachePath, installPrefix, fetchImpl, now, readFile, writeFile })` returns `{ checkAndNotify }`.
-- Prefix resolution: `env.WAYFORGE_INSTALL_DIR` when set; otherwise `%LOCALAPPDATA%\wayforge` on Windows and `~/.wayforge` otherwise. `WAYFORGE_VERSION` overrides the installed version for tests, mirroring the CLI.
-- Installed version: `WAYFORGE_VERSION`, else `<prefix>/share/wayforge/VERSION`; missing or unparseable -> no-op.
-- Cache path: `env.WAYFORGE_NOTIFIER_CACHE` when set; otherwise `<user cache>/wayforge/update-notifier.json` (`%LOCALAPPDATA%\wayforge\update-notifier.json` on Windows, `${XDG_CACHE_HOME:-~/.cache}/wayforge/update-notifier.json` on Unix).
+- `createNotifier({ client, env })` returns `{ checkAndNotify }`.
+- Prefix resolution: `env.WAYFORGE_INSTALL_DIR` when set; otherwise `%LOCALAPPDATA%\wayforge` on Windows and `~/.wayforge` otherwise.
+- Installed version: `<prefix>/share/wayforge/VERSION`; missing or unparseable -> no-op.
+- Cache path: `<user cache>/wayforge/update-notifier.json` (`%LOCALAPPDATA%\wayforge\update-notifier.json` on Windows, `${XDG_CACHE_HOME:-~/.cache}/wayforge/update-notifier.json` on Unix).
 - Cache schema: `{ schemaVersion: 1, lastChecked: string, latestVersion: string | null, notifiedVersion: string | null }`. Mismatched schema or corrupt JSON is discarded. Writes are atomic: a same-directory temp file is renamed over the final path, the temp file is cleaned up on failure, and the final write never follows a symlink.
 - Runtime gate: the update check is **disabled by default**. `isUpdateCheckEnabled(env)` returns true only when `WAYFORGE_UPDATE_CHECK` is `1` or `true` (trimmed, case-insensitive); unset, empty, `0`, `false`, or any other value returns false. When disabled, no cache read, no network call, and no toast occur.
-- Test-only seams: `WAYFORGE_RELEASE_ROOT`, `WAYFORGE_NOTIFIER_CACHE`, and `WAYFORGE_VERSION` are honored only when `WAYFORGE_NOTIFIER_TEST=1`; in production they are ignored and the constant release root, real user-cache path, and `<prefix>/share/wayforge/VERSION` are used. An invalid test-mode `WAYFORGE_VERSION` no-ops like an unparseable `VERSION` file.
+- No test-only env seams: the release root, installed-version source, and cache path cannot be overridden via environment variables; tests point native cache/prefix env vars at temp dirs and stub `fetch`.
 - Fresh cache (less than 24 hours) performs no network request. Stale cache resolves `${release root}/latest` — the production root is the constant `https://github.com/Macacoders/wayforge/releases` — with `redirect: 'manual'`, a 5-second timeout, and the constant `User-Agent: wayforge-update-notifier` (the installed version is never sent). The redirect `Location` must be HTTPS on `github.com` under `/Macacoders/wayforge/releases/tag/` and end in a semver tag; anything else is rejected, and the response body is cancelled before returning or throwing.
 - Failed lookups update `lastChecked` best-effort and never throw, so an outage cannot add 5 seconds to every session.
 - If `latestVersion` is newer than the installed version and `notifiedVersion !== latestVersion`, call `client.tui.showToast({ body: { message: <message>, variant: 'info' } })`, then persist `notifiedVersion`.
@@ -115,7 +115,7 @@ OpenCode and both Kilo Code surfaces (CLI and VS Code extension) must be validat
 - An in-flight guard prevents concurrent `session.created` events from making parallel checks in the same process.
 - `index.js` exports `export function server(input)` and wires `event` -> `session.created` -> fire-and-forget `void checkAndNotify()` (returns immediately, never awaiting the network).
 - `kilo.js` exports `export default { id: 'wayforge-update', server }` with the same event wiring.
-- `package.json` declares `"type": "module"`, `"main": "index.js"`, and `wayforge.entrypoints` for `opencode: index.js` and `kilocode: kilo.js`.
+- `package.json` declares `"type": "module"` and `"main": "index.js"`.
 - The plugin is not registered by the installer yet; after installation, manual registration in the generated config is the interim activation path. #273 adds the supported selection surface.
 - No runtime package imports; no `wfg` invocation; no install or project mutation; no execution of downloaded code.
 
@@ -141,10 +141,10 @@ OpenCode and both Kilo Code surfaces (CLI and VS Code extension) must be validat
 
 **Step 3: Write minimal implementation**
 
-- `core.js`: standalone ESM helpers `parseSemver`, `compareVersions`, `isNewer`, `isUpdateCheckEnabled`, `resolveInstallPrefix`, `resolveInstalledVersion`, `resolveCachePath`, `readCache`, `writeCache`, `resolveLatestVersion`, `buildToastMessage`, `createNotifier`.
+- `core.js`: standalone ESM exports `parseSemver`, `isNewer`, `isUpdateCheckEnabled`, `resolveInstallPrefix`, `resolveCachePath`, `readCache`, `writeCache`, `createNotifier` (internal helpers stay module-private).
 - `index.js`: OpenCode `server(input)` adapter; read `input.client`.
 - `kilo.js`: Kilo default descriptor; read `ctx.client`.
-- `package.json`: ESM metadata plus `wayforge.entrypoints`.
+- `package.json`: ESM metadata (`type`, `main`).
 - Keep all files dependency-free except Node built-ins and global `fetch`.
 
 **Step 4: Run test to verify pass**
@@ -157,7 +157,7 @@ node --check base/plugins/wayforge-update/kilo.js
 cd cli; npx tsc --noEmit
 ```
 
-Expected: tests pass, all three files parse, and typecheck is clean. Test runs must not touch the real user cache; every test injects a temp cache path.
+Expected: tests pass, all three files parse, and typecheck is clean. Test runs must not touch the real user cache; every test points `LOCALAPPDATA`/`XDG_CACHE_HOME` at a temp dir (and `WAYFORGE_INSTALL_DIR` at a temp prefix).
 
 **Step 5: Commit**
 
@@ -202,13 +202,13 @@ Agent-owned:
 Human-owned (exact procedure):
 
 1. Install into a temp repo and manually register the notifier entrypoint for the selected runtime.
-2. Create a temp prefix (`WAYFORGE_INSTALL_DIR`) with `share/wayforge/VERSION` = `1.0.2`, and a local fake release root whose `/latest` returns `302` with `Location: https://github.com/Macacoders/wayforge/releases/tag/v1.0.3` (the redirect must be the production GitHub tag URL to pass the allowlist; `redirect: 'manual'` means it is never followed), or publish a newer patch release. Launch OpenCode with `WAYFORGE_INSTALL_DIR`, `WAYFORGE_RELEASE_ROOT`, `WAYFORGE_NOTIFIER_CACHE`, `WAYFORGE_NOTIFIER_TEST=1`, and `WAYFORGE_UPDATE_CHECK=1` pointing at temp paths.
-3. Create a session and confirm the toast appears once with `wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.`
+2. Create a temp prefix (`WAYFORGE_INSTALL_DIR`) with `share/wayforge/VERSION` set to a version older than the current GitHub latest release (e.g. `1.0.2`), and point `LOCALAPPDATA` (Windows) or `XDG_CACHE_HOME` (Unix) at a temp dir so the plugin cache is isolated. Launch OpenCode with `WAYFORGE_INSTALL_DIR`, the native cache env var, and `WAYFORGE_UPDATE_CHECK=1`. The plugin always queries the constant `https://github.com/Macacoders/wayforge/releases/latest`; there is no fake-release-root override.
+3. Create a session and confirm the toast appears once with the exact format: `wayforge v<latest> is available (installed v<installed>). Run `wfg upgrade` to update.`
 4. Create a second session and confirm no second toast for the same version.
 5. Repeat in the Kilo Code CLI and the Kilo Code VS Code extension.
-6. Relaunch with `WAYFORGE_UPDATE_CHECK` unset (or `0`) and confirm no toast and no network call in both runtimes.
+6. Relaunch with `WAYFORGE_UPDATE_CHECK` unset (or `0`) and a fresh temp cache dir, then confirm no toast, no cache file, and no network request (e.g. via runtime logs or a network capture) in both runtimes.
 7. Confirm an install with the plugin files present but **not registered** never shows a toast, never makes a network request, and never creates a cache file — even with `WAYFORGE_UPDATE_CHECK=1` — in OpenCode, the Kilo Code CLI, and the Kilo Code VS Code extension.
-8. Confirm a runtime build without `client.tui.showToast` does not break the session, and an unreachable release root does not block session creation.
+8. Confirm a runtime build without `client.tui.showToast` does not break the session, and an unreachable release root (simulate by blocking network access) does not block session creation.
 9. If any runtime cannot show the toast, document the gap in README/architecture instead of claiming support.
 
 **Step 3: Write minimal implementation**
@@ -254,8 +254,8 @@ git commit -m "docs: document opt-in update notifier (Issue #239)"
 
 ## Validation evidence (2026-12-17)
 
-- Agent checks: `npx vitest run cli/tests/unit/wayforge-update-plugin.test.ts` green (64/64); `make check` green (22 files, 524 passed / 13 skipped; typecheck, ESLint, Prettier, `node --check` over `base/plugins/wayforge-update/*.js`, jscpd 4.09% lines / 5.14% tokens). `.github/workflows/check.yml` runs `npm ci` + `make check` on pull requests and pushes to `develop`/`main`; it passed on `8ecf9e7` (run `50050890884`). A temp install confirmed `.agents/plugins/wayforge-update/**` is copied and `opencode.jsonc` still registers only `ponytail`.
-- Partial automated headless smoke (`opencode serve` / `kilo serve` + `POST /session` against a local fake release root, temp prefix `VERSION=1.0.2`, `WAYFORGE_NOTIFIER_TEST=1`, temp cache): OpenCode 1.19.6 passed — registered + `WAYFORGE_UPDATE_CHECK=1` made exactly one request to `/releases/latest` with `User-Agent: wayforge-update-notifier`, wrote cache `latestVersion`/`notifiedVersion` `v1.0.3`, and the second session made no additional request; gate off and unregistered produced 0 requests and no cache. Kilo Code 7.3.8 gate off and unregistered produced 0 requests and no cache; registered + gate on made one request and wrote cache after the second `POST /session` in headless serve mode (the first headless session did not trigger the plugin event, observed repeatably).
+- Agent checks (current HEAD `8a0386d`): `npx vitest run cli/tests/unit/wayforge-update-plugin.test.ts` green (55/55); `make check` green (22 files, 515 passed / 13 skipped; typecheck, ESLint, Prettier, `node --check` over `base/plugins/*/*.js`, jscpd 4.13% lines / 5.20% tokens). `.github/workflows/check.yml` runs `npm ci` + `make check` on pull requests and pushes to `develop`/`main`; it passed on `8a0386d` (run `50087791052`). A temp install confirmed `.agents/plugins/wayforge-update/**` is copied and `opencode.jsonc` still registers only `ponytail`.
+- Historical partial automated headless smoke (run on `8ecf9e7` before `8a0386d` removed the test-only env seams; it used a local fake release root, temp prefix `VERSION=1.0.2`, `WAYFORGE_NOTIFIER_TEST=1`, and temp cache): OpenCode 1.19.6 passed — registered + `WAYFORGE_UPDATE_CHECK=1` made exactly one request to `/releases/latest` with `User-Agent: wayforge-update-notifier`, wrote cache `latestVersion`/`notifiedVersion` `v1.0.3`, and the second session made no additional request; gate off and unregistered produced 0 requests and no cache. Kilo Code 7.3.8 gate off and unregistered produced 0 requests and no cache; registered + gate on made one request and wrote cache after the second `POST /session` in headless serve mode (the first headless session did not trigger the plugin event, observed repeatably). Because those seams are gone, this smoke is not reproducible on current HEAD and must be repeated with native `LOCALAPPDATA`/`XDG_CACHE_HOME` isolation against the constant release root (or an older temp prefix `VERSION`) before relying on it.
 - Remaining human-owned validation: visual toast in the OpenCode TUI, Kilo Code CLI, and Kilo Code VS Code extension, plus the missing-`showToast` and unreachable-release-root fallbacks. No runtime toast support is claimed as verified until these run.
 
 ## Acceptance criteria
@@ -268,7 +268,7 @@ git commit -m "docs: document opt-in update notifier (Issue #239)"
 - [x] Network/toast/cache failures never break the session; missing toast support degrades to a no-op.
 - [x] The plugin does not update wayforge or managed projects and does not execute remote code.
 - [x] Tests cover the runtime gate, cache/fetch/decision logic, both entrypoints, and failure paths.
-- [ ] Manual validation passes in OpenCode and both Kilo Code surfaces (CLI and VS Code extension), or gaps are documented.
+- [ ] Manual validation passes in OpenCode and both Kilo Code surfaces (CLI and VS Code extension), or gaps are documented. (Outstanding; human-owned. Procedure updated for the seam-free code.)
 - [x] `make check` is green.
 - [x] README, architecture, ADR-0050, RELEASE, and the monthly log are updated.
 
