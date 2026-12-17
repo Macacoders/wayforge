@@ -5,8 +5,6 @@ import {
   writeFile,
   readFile as fsReadFile,
   readdir,
-  rename as fsRename,
-  unlink as fsUnlink,
 } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -19,7 +17,6 @@ import {
   resolveCachePath,
   readCache,
   writeCache,
-  buildToastMessage,
   createNotifier,
   parseSemver,
   isNewer,
@@ -96,37 +93,10 @@ function sessionCreated() {
   return { event: { type: 'session.created', properties: {} } }
 }
 
-/** Real fs wrappers as spies so call counts can be asserted. */
-function fsSpies() {
-  return {
-    readFile: vi.fn(async (p: string, enc: string) => fsReadFile(p, enc)),
-    writeFile: vi.fn(async (p: string, data: string, enc: string) => {
-      await writeFile(p, data, enc)
-    }),
-    rename: vi.fn(async (from: string, to: string) => {
-      await fsRename(from, to)
-    }),
-    unlink: vi.fn(async (p: string) => {
-      await fsUnlink(p)
-    }),
-  }
-}
-
-interface NotifierOptions {
-  client?: unknown
-  env?: Record<string, string>
-  cachePath?: string
-  installPrefix?: string
-  fetchImpl?: typeof fetch
-  now?: () => number
-  readFile?: (p: string, enc: string) => Promise<string>
-  writeFile?: (p: string, data: string, enc: string) => Promise<void>
-  rename?: (from: string, to: string) => Promise<void>
-  unlink?: (p: string) => Promise<void>
-}
-
-function makeNotifier(options: NotifierOptions) {
-  return createNotifier(options)
+interface Fixture {
+  dir: string
+  prefix: string
+  cachePath: string
 }
 
 async function writeVersionFile(prefix: string, version: string) {
@@ -142,8 +112,6 @@ async function writeCacheFile(cachePath: string, value: unknown) {
 async function readCacheFile(cachePath: string) {
   return JSON.parse(await fsReadFile(cachePath, 'utf8'))
 }
-
-const ENABLED = { WAYFORGE_UPDATE_CHECK: '1' }
 
 describe('runtime gate (isUpdateCheckEnabled)', () => {
   const cases: Array<[Record<string, string>, boolean]> = [
@@ -224,7 +192,7 @@ describe('cache helpers', () => {
     const dir = await makeTempDir()
     const cachePath = path.join(dir, 'cache.json')
     await writeFile(cachePath, 'not json', 'utf8')
-    expect(await readCache(cachePath, fsReadFile)).toBeNull()
+    expect(await readCache(cachePath)).toBeNull()
   })
 
   it('discards a mismatched schema version', async () => {
@@ -236,10 +204,10 @@ describe('cache helpers', () => {
       latestVersion: null,
       notifiedVersion: null,
     })
-    expect(await readCache(cachePath, fsReadFile)).toBeNull()
+    expect(await readCache(cachePath)).toBeNull()
   })
 
-  it('round-trips a valid cache', async () => {
+  it('round-trips a valid cache and leaves no temp file', async () => {
     const dir = await makeTempDir()
     const cachePath = path.join(dir, 'cache.json')
     const cache = {
@@ -248,16 +216,9 @@ describe('cache helpers', () => {
       latestVersion: 'v1.0.3',
       notifiedVersion: null,
     }
-    expect(await writeCache(cachePath, cache, writeFile)).toBe(true)
-    expect(await readCache(cachePath, fsReadFile)).toEqual(cache)
-  })
-
-  it('writeCache swallows failures', async () => {
-    const dir = await makeTempDir()
-    const failing = vi.fn(async () => {
-      throw new Error('disk full')
-    })
-    expect(await writeCache(path.join(dir, 'x.json'), {}, failing)).toBe(false)
+    expect(await writeCache(cachePath, cache)).toBe(true)
+    expect(await readCache(cachePath)).toEqual(cache)
+    expect((await readdir(dir)).filter((f) => f.endsWith('.tmp'))).toEqual([])
   })
 
   it('writeCache creates a missing parent directory', async () => {
@@ -269,126 +230,96 @@ describe('cache helpers', () => {
       latestVersion: null,
       notifiedVersion: null,
     }
-    expect(await writeCache(cachePath, cache, writeFile)).toBe(true)
-    expect(existsSync(cachePath)).toBe(true)
+    expect(await writeCache(cachePath, cache)).toBe(true)
     expect(JSON.parse(await fsReadFile(cachePath, 'utf8'))).toEqual(cache)
   })
 
-  it('writeCache is atomic: no temp file remains after success', async () => {
+  it('writeCache swallows failures and cleans up its temp file', async () => {
     const dir = await makeTempDir()
     const cachePath = path.join(dir, 'update-notifier.json')
-    const cache = {
-      schemaVersion: 1,
-      lastChecked: new Date().toISOString(),
-      latestVersion: 'v1.0.3',
-      notifiedVersion: null,
-    }
-    expect(await writeCache(cachePath, cache, writeFile)).toBe(true)
-    expect(JSON.parse(await fsReadFile(cachePath, 'utf8'))).toEqual(cache)
-    const leftovers = (await readdir(dir)).filter((f) => f.endsWith('.tmp'))
-    expect(leftovers).toEqual([])
-  })
-
-  it('writeCache cleans up the temp file when rename fails', async () => {
-    const dir = await makeTempDir()
-    const cachePath = path.join(dir, 'update-notifier.json')
-    const failingRename = vi.fn(async () => {
-      throw new Error('rename failed')
-    })
-    const unlinkSpy = vi.fn(async (p: string) => {
-      await fsUnlink(p)
-    })
-    expect(await writeCache(cachePath, {}, writeFile, failingRename, unlinkSpy)).toBe(false)
-    expect(unlinkSpy).toHaveBeenCalledTimes(1)
-    const [tempPath] = unlinkSpy.mock.calls[0]
-    expect(tempPath.startsWith(cachePath)).toBe(true)
-    expect(tempPath.endsWith('.tmp')).toBe(true)
-    expect(existsSync(cachePath)).toBe(false)
+    // A directory at the final path makes the atomic rename fail.
+    await mkdir(cachePath)
+    expect(await writeCache(cachePath, {})).toBe(false)
     expect((await readdir(dir)).filter((f) => f.endsWith('.tmp'))).toEqual([])
-  })
-})
-
-describe('buildToastMessage', () => {
-  it('points at wfg upgrade', () => {
-    expect(buildToastMessage('v1.2.3', '1.0.2')).toBe(
-      'wayforge v1.2.3 is available (installed v1.0.2). Run `wfg upgrade` to update.',
-    )
   })
 })
 
 describe('createNotifier', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
-  function baseEnv() {
-    return {
-      ...ENABLED,
-      WAYFORGE_NOTIFIER_TEST: '1',
-      WAYFORGE_RELEASE_ROOT: RELEASE_ROOT,
-    }
-  }
-
-  interface FixtureOptions extends Partial<NotifierOptions> {
+  interface FixtureOptions {
+    client?: unknown
+    env?: Record<string, string>
+    fetchImpl?: typeof fetch
     version?: string | null
   }
 
+  function envFor(fixture: Fixture) {
+    return {
+      WAYFORGE_UPDATE_CHECK: '1',
+      WAYFORGE_NOTIFIER_TEST: '1',
+      WAYFORGE_RELEASE_ROOT: RELEASE_ROOT,
+      WAYFORGE_INSTALL_DIR: fixture.prefix,
+      WAYFORGE_NOTIFIER_CACHE: fixture.cachePath,
+      LOCALAPPDATA: fixture.dir,
+      XDG_CACHE_HOME: fixture.dir,
+    }
+  }
+
   function notifierOptions(
-    fixture: { cachePath: string; prefix: string; spies: ReturnType<typeof fsSpies> },
-    extra: Partial<NotifierOptions> = {},
-  ): NotifierOptions {
+    fixture: Fixture,
+    extra: { client?: unknown; env?: Record<string, string> } = {},
+  ) {
+    const { env, ...rest } = extra
     return {
       client: makeClient(),
-      env: baseEnv(),
-      cachePath: fixture.cachePath,
-      installPrefix: fixture.prefix,
-      fetchImpl: redirectFetch('v1.0.3'),
-      readFile: fixture.spies.readFile,
-      writeFile: fixture.spies.writeFile,
-      rename: fixture.spies.rename,
-      unlink: fixture.spies.unlink,
-      ...extra,
+      env: { ...envFor(fixture), ...env },
+      ...rest,
     }
   }
 
   async function enabledFixture(extra: FixtureOptions = {}) {
-    const { version = '1.0.2', ...overrides } = extra
+    const { version = '1.0.2', fetchImpl = redirectFetch('v1.0.3'), ...overrides } = extra
     const dir = await makeTempDir()
     const prefix = await makeTempDir()
     const cachePath = path.join(dir, 'update-notifier.json')
     if (version !== null) await writeVersionFile(prefix, version)
-    const spies = fsSpies()
-    const client = makeClient()
-    const notifier = makeNotifier(
-      notifierOptions({ cachePath, prefix, spies }, { client, ...overrides }),
+    const client = (overrides.client as ReturnType<typeof makeClient> | undefined) ?? makeClient()
+    vi.stubGlobal('fetch', fetchImpl)
+    const notifier = createNotifier(
+      notifierOptions({ dir, prefix, cachePath }, { ...overrides, client }),
     )
-    return { dir, prefix, cachePath, spies, client, notifier }
+    return { dir, prefix, cachePath, client, notifier, fetchMock: fetchImpl }
   }
 
   function notifierFor(
-    fixture: { cachePath: string; prefix: string; spies: ReturnType<typeof fsSpies> },
-    extra: Partial<NotifierOptions> = {},
+    fixture: Fixture,
+    extra: { client?: unknown; env?: Record<string, string>; fetchImpl?: typeof fetch } = {},
   ) {
-    return makeNotifier(notifierOptions(fixture, extra))
+    const { fetchImpl, ...options } = extra
+    if (fetchImpl) vi.stubGlobal('fetch', fetchImpl)
+    return createNotifier(notifierOptions(fixture, options))
   }
 
-  it('does nothing when the gate is disabled (no cache read, no fetch, no toast)', async () => {
-    const { cachePath, spies, client, notifier } = await enabledFixture({
-      env: {},
+  it('does nothing when the gate is disabled (no cache file, no fetch, no toast)', async () => {
+    const { cachePath, client, notifier, fetchMock } = await enabledFixture({
+      env: { WAYFORGE_UPDATE_CHECK: '0' },
     })
     const result = await notifier.checkAndNotify()
     expect(result).toMatchObject({ checked: false, notified: false })
-    expect(spies.readFile).not.toHaveBeenCalled()
-    expect(spies.writeFile).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(client.tui.showToast).not.toHaveBeenCalled()
-    expect(cachePath).toBeTruthy()
+    expect(existsSync(cachePath)).toBe(false)
   })
 
-  it.each([['1'], ['true'], ['TRUE']])(
+  it.each(['1', 'true', 'TRUE'])(
     'runs the check when WAYFORGE_UPDATE_CHECK=%s',
     async (value) => {
       const { client, notifier } = await enabledFixture({
-        env: { ...baseEnv(), WAYFORGE_UPDATE_CHECK: value },
+        env: { WAYFORGE_UPDATE_CHECK: value },
       })
       const result = await notifier.checkAndNotify()
       expect(result.checked).toBe(true)
@@ -510,11 +441,9 @@ describe('createNotifier', () => {
   })
 
   it('falls back to in-process state when the cache write fails', async () => {
-    const client = makeClient()
-    const failingWrite = vi.fn(async () => {
-      throw new Error('read-only fs')
-    })
-    const { notifier } = await enabledFixture({ client, writeFile: failingWrite })
+    const { cachePath, client, notifier } = await enabledFixture()
+    // A directory at the final cache path makes the atomic rename fail.
+    await mkdir(cachePath)
     await notifier.checkAndNotify()
     expect(client.tui.showToast).toHaveBeenCalledTimes(1)
     // Second call in the same process must not re-toast.
@@ -540,7 +469,7 @@ describe('createNotifier', () => {
   it('uses WAYFORGE_VERSION over the VERSION file in test mode', async () => {
     const { client, notifier } = await enabledFixture({
       version: null,
-      env: { ...baseEnv(), WAYFORGE_VERSION: '1.0.2' },
+      env: { WAYFORGE_VERSION: '1.0.2' },
     })
     const result = await notifier.checkAndNotify()
     expect(result).toMatchObject({ notified: true })
@@ -549,11 +478,7 @@ describe('createNotifier', () => {
 
   it('ignores WAYFORGE_VERSION without the test flag and uses the VERSION file', async () => {
     const { client, notifier } = await enabledFixture({
-      env: {
-        WAYFORGE_UPDATE_CHECK: '1',
-        WAYFORGE_RELEASE_ROOT: RELEASE_ROOT,
-        WAYFORGE_VERSION: '9.9.9',
-      },
+      env: { WAYFORGE_NOTIFIER_TEST: '', WAYFORGE_VERSION: '9.9.9' },
     })
     const result = await notifier.checkAndNotify()
     expect(result).toMatchObject({ notified: true })
@@ -569,7 +494,7 @@ describe('createNotifier', () => {
     const fetchMock = redirectFetch('v1.0.3')
     const { client, notifier } = await enabledFixture({
       version: null,
-      env: { ...baseEnv(), WAYFORGE_VERSION: 'garbage' },
+      env: { WAYFORGE_VERSION: 'garbage' },
       fetchImpl: fetchMock,
     })
     expectNoOp(await notifier.checkAndNotify(), fetchMock, client)
@@ -579,7 +504,7 @@ describe('createNotifier', () => {
     const fetchMock = redirectFetch('v1.0.3')
     const { client, notifier } = await enabledFixture({
       // Gate enabled but no WAYFORGE_NOTIFIER_TEST: the override is ignored.
-      env: { WAYFORGE_UPDATE_CHECK: '1', WAYFORGE_RELEASE_ROOT: RELEASE_ROOT },
+      env: { WAYFORGE_NOTIFIER_TEST: '' },
       fetchImpl: fetchMock,
     })
     const result = await notifier.checkAndNotify()
@@ -812,12 +737,15 @@ describe('entrypoints', () => {
     expect(pkg.main).toBe('index.js')
   })
 
-  it('plugin files contain no runtime SDK imports', async () => {
+  it('plugin files import only Node built-ins and relative modules', async () => {
     const base = path.resolve(import.meta.dirname, '../../../base/plugins/wayforge-update')
     for (const file of ['core.js', 'index.js', 'kilo.js']) {
       const source = await fsReadFile(path.join(base, file), 'utf8')
-      expect(source).not.toMatch(/@opencode-ai\/plugin/)
-      expect(source).not.toMatch(/@kilocode\/plugin/)
+      const specifiers = [...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1])
+      expect(specifiers.length).toBeGreaterThan(0)
+      for (const specifier of specifiers) {
+        expect(specifier.startsWith('node:') || specifier.startsWith('./')).toBe(true)
+      }
     }
   })
 })

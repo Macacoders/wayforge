@@ -5,7 +5,7 @@ import { createNotifier } from "./core.js";
  */
 export function server(input) {
   const client = input?.client ?? null;
-  const notifier = createNotifier({ client, env: process.env });
+  const notifier = createNotifier({ client });
   return {
     event: ({ event }) => {
       if (!event || event.type !== "session.created") return;

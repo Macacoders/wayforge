@@ -1,11 +1,11 @@
 import path from "node:path";
 import os from "node:os";
 import {
-  readFile as defaultReadFile,
-  writeFile as defaultWriteFile,
-  mkdir as defaultMkdir,
-  rename as defaultRename,
-  unlink as defaultUnlink,
+  readFile,
+  writeFile,
+  mkdir,
+  rename,
+  unlink,
 } from "node:fs/promises";
 
 /**
@@ -69,6 +69,11 @@ function isNotifierTestMode(env) {
   return env?.WAYFORGE_NOTIFIER_TEST === "1";
 }
 
+function localAppDataDir(env) {
+  const local = env?.LOCALAPPDATA;
+  return local && local.trim() !== "" ? local.trim() : path.join(os.homedir(), "AppData", "Local");
+}
+
 /**
  * Prefix resolution mirrors the CLI: `WAYFORGE_INSTALL_DIR` when set,
  * otherwise `%LOCALAPPDATA%\wayforge` on Windows and `~/.wayforge` elsewhere.
@@ -80,9 +85,7 @@ export function resolveInstallPrefix(env, platform = process.platform) {
     return path.resolve(configured.trim());
   }
   if (platform === "win32") {
-    const local = env?.LOCALAPPDATA;
-    const base = local && local.trim() !== "" ? local.trim() : path.join(os.homedir(), "AppData", "Local");
-    return path.join(base, "wayforge");
+    return path.join(localAppDataDir(env), "wayforge");
   }
   return path.join(os.homedir(), ".wayforge");
 }
@@ -94,13 +97,13 @@ export function resolveInstallPrefix(env, platform = process.platform) {
  * `<prefix>/share/wayforge/VERSION`. Missing or unparseable returns null so
  * callers can no-op.
  */
-async function resolveInstalledVersion(env, prefix, readFile) {
+async function resolveInstalledVersion(env, prefix) {
   const fromEnv = isNotifierTestMode(env) ? env?.WAYFORGE_VERSION : undefined;
   if (fromEnv && fromEnv.trim() !== "") {
     const trimmed = fromEnv.trim();
     return parseSemver(trimmed) ? trimmed : null;
   }
-  if (!prefix || !readFile) return null;
+  if (!prefix) return null;
   try {
     const raw = await readFile(path.join(prefix, "share", "wayforge", "VERSION"), "utf8");
     const trimmed = raw.trim();
@@ -116,18 +119,16 @@ async function resolveInstalledVersion(env, prefix, readFile) {
  * (`WAYFORGE_NOTIFIER_TEST=1`; test/manual seam), otherwise
  * `<user cache>/wayforge/update-notifier.json`.
  */
-export function resolveCachePath(env, platform = process.platform, homedir = os.homedir()) {
+export function resolveCachePath(env, platform = process.platform) {
   const override = isNotifierTestMode(env) ? env?.WAYFORGE_NOTIFIER_CACHE : undefined;
   if (override && override.trim() !== "") {
     return path.resolve(override.trim());
   }
   if (platform === "win32") {
-    const local = env?.LOCALAPPDATA;
-    const base = local && local.trim() !== "" ? local.trim() : path.join(homedir, "AppData", "Local");
-    return path.join(base, "wayforge", "update-notifier.json");
+    return path.join(localAppDataDir(env), "wayforge", "update-notifier.json");
   }
   const xdg = env?.XDG_CACHE_HOME;
-  const base = xdg && xdg.trim() !== "" ? xdg.trim() : path.join(homedir, ".cache");
+  const base = xdg && xdg.trim() !== "" ? xdg.trim() : path.join(os.homedir(), ".cache");
   return path.join(base, "wayforge", "update-notifier.json");
 }
 
@@ -141,8 +142,8 @@ function isValidCache(value) {
 }
 
 /** Corrupt JSON or a mismatched schema is discarded (returns null). */
-export async function readCache(filePath, readFile) {
-  if (!filePath || !readFile) return null;
+export async function readCache(filePath) {
+  if (!filePath) return null;
   try {
     const raw = await readFile(filePath, "utf8");
     const parsed = JSON.parse(raw);
@@ -158,17 +159,11 @@ export async function readCache(filePath, readFile) {
  * and the rename replaces (rather than follows) a symlink at the final path.
  * The cache parent directory is created recursively if missing, and the temp
  * file is removed best-effort on any failure. */
-export async function writeCache(
-  filePath,
-  cache,
-  writeFile = defaultWriteFile,
-  rename = defaultRename,
-  unlink = defaultUnlink,
-) {
-  if (!filePath || !writeFile) return false;
+export async function writeCache(filePath, cache) {
+  if (!filePath) return false;
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
-    await defaultMkdir(path.dirname(filePath), { recursive: true });
+    await mkdir(path.dirname(filePath), { recursive: true });
     await writeFile(tempPath, `${JSON.stringify(cache, null, 2)}\n`, "utf8");
     await rename(tempPath, filePath);
     return true;
@@ -223,10 +218,9 @@ async function cancelBody(response) {
  * body off the wire; the tag lives in the Location header. The User-Agent is
  * a constant — the installed version is never sent to the server.
  */
-async function resolveLatestVersion({ releaseRoot, fetchImpl }) {
-  const doFetch = fetchImpl ?? globalThis.fetch;
+async function resolveLatestVersion({ releaseRoot }) {
   const requestUrl = `${releaseRoot}/latest`;
-  const response = await doFetch(requestUrl, {
+  const response = await globalThis.fetch(requestUrl, {
     redirect: "manual",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     headers: { "User-Agent": USER_AGENT },
@@ -240,7 +234,7 @@ async function resolveLatestVersion({ releaseRoot, fetchImpl }) {
   return parseRedirectTag(new URL(location, requestUrl));
 }
 
-export function buildToastMessage(latestVersion, installedVersion) {
+function buildToastMessage(latestVersion, installedVersion) {
   const latest = latestVersion.replace(/^v/, "");
   const installed = installedVersion.replace(/^v/, "");
   return `wayforge v${latest} is available (installed v${installed}). Run \`wfg upgrade\` to update.`;
@@ -255,22 +249,11 @@ async function showToast(client, message) {
 }
 
 /**
- * Factory returning `{ checkAndNotify }`. Every I/O primitive is injectable
- * so tests can run against temp paths with mocked clocks and fetches.
+ * Factory returning `{ checkAndNotify }`. Reads `client` and `env` from options;
+ * all I/O failures are silent no-ops and never block the session.
  */
 export function createNotifier(options = {}) {
-  const {
-    client = null,
-    env = process.env,
-    cachePath,
-    installPrefix,
-    fetchImpl,
-    now = () => Date.now(),
-    readFile = defaultReadFile,
-    writeFile = defaultWriteFile,
-    rename = defaultRename,
-    unlink = defaultUnlink,
-  } = options;
+  const { client = null, env = process.env } = options;
 
   let inFlight = null;
   let memoryCache = null;
@@ -281,17 +264,17 @@ export function createNotifier(options = {}) {
       return { checked: false, updateAvailable: false, notified: false };
     }
 
-    const prefix = installPrefix ?? resolveInstallPrefix(env);
-    const current = await resolveInstalledVersion(env, prefix, readFile);
+    const prefix = resolveInstallPrefix(env);
+    const current = await resolveInstalledVersion(env, prefix);
     if (!current) {
       return { checked: false, updateAvailable: false, notified: false };
     }
 
-    const resolvedCachePath = cachePath ?? resolveCachePath(env);
-    let cache = memoryCache ?? (await readCache(resolvedCachePath, readFile));
+    const resolvedCachePath = resolveCachePath(env);
+    let cache = memoryCache ?? (await readCache(resolvedCachePath));
     memoryCache = cache;
 
-    const checkedAt = now();
+    const checkedAt = Date.now();
     const lastCheckedMs = cache ? Date.parse(cache.lastChecked) : Number.NaN;
     const isFresh = cache && Number.isFinite(lastCheckedMs) && checkedAt - lastCheckedMs < CHECK_INTERVAL_MS;
 
@@ -304,14 +287,12 @@ export function createNotifier(options = {}) {
       try {
         latestVersion = await resolveLatestVersion({
           releaseRoot: resolveReleaseRoot(env),
-          fetchImpl,
         });
       } catch {
         latestVersion = null;
       }
     }
 
-    const fetchFailed = fetched && latestVersion === null;
     const updateAvailable = latestVersion ? isNewer(current, latestVersion) : false;
     const shouldNotify = updateAvailable && cache?.notifiedVersion !== latestVersion;
     if (shouldNotify) {
@@ -329,12 +310,9 @@ export function createNotifier(options = {}) {
         notifiedVersion: shouldNotify ? latestVersion : (cache?.notifiedVersion ?? null),
       };
       memoryCache = cache;
-      await writeCache(resolvedCachePath, cache, writeFile, rename, unlink);
+      await writeCache(resolvedCachePath, cache);
     }
 
-    if (fetchFailed) {
-      return { checked: true, updateAvailable: false, notified: false };
-    }
     return { checked: true, updateAvailable, notified: shouldNotify };
   }
 
