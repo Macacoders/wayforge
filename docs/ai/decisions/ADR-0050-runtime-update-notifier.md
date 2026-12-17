@@ -1,4 +1,4 @@
-# ADR-0049: Opt-in Runtime Update Notifier Plugin
+# ADR-0050: Opt-in Runtime Update Notifier Plugin
 
 Date: 2026-11-02
 Amended: 2026-11-03 (PR #274 review)

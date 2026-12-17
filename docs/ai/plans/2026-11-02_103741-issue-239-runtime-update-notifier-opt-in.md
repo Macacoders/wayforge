@@ -51,7 +51,7 @@ These are binding for implementation.
 2. **`WAYFORGE_UPDATE_CHECK` is the runtime gate, affirmative and default-off** (amended 2026-11-03, PR #274 review). The update check is disabled by default:
    - unset, empty, `0`, `false`, or any other value -> disabled;
    - only `1` or `true` (trimmed, case-insensitive) -> enabled.
-   This is a new plugin-only flag, distinct from the `WAYFORGE_NO_UPDATE_CHECK` opt-out ADR-0047 withdrew from the CLI. It must be documented clearly in README and ADR-0049 and covered by tests.
+   This is a new plugin-only flag, distinct from the `WAYFORGE_NO_UPDATE_CHECK` opt-out ADR-0047 withdrew from the CLI. It must be documented clearly in README and ADR-0050 and covered by tests.
 3. **Interim activation.** Because the installer still registers only ponytail, the plugin is installed as a file but not active. Until #273 lands, manual registration of `./.agents/plugins/wayforge-update/index.js` (opencode) or `./.agents/plugins/wayforge-update/kilo.js` (kilocode) in the generated config is the documented interim path.
 4. **The notifier owns its cache.** The shared `update-check.json` cache no longer exists (ADR-0047). The plugin writes `<user cache>/wayforge/update-notifier.json` with its own numeric schema and never reads or writes CLI state. `WAYFORGE_NOTIFIER_CACHE` is an absolute-path override honored only as a test seam (`WAYFORGE_NOTIFIER_TEST=1`); in production the real user-cache path is used. Cache writes are atomic (same-directory temp file + rename, temp cleanup on failure).
 5. **The toast points at the current command.** The message says ``Run `wfg upgrade` to update.`` The issue's `wfg self-update` text is obsolete.
@@ -70,7 +70,7 @@ The `architect` gate must review and either accept or amend:
 - **Network/trust boundary:** the plugin performs an outbound `fetch` to the constant wayforge GitHub releases root from inside a runtime session only when enabled, with a 5-second timeout, HTTPS/github.com/tag-path redirect validation, a constant `User-Agent`, and no install mutation.
 - **Cross-runtime API compatibility:** OpenCode `client.tui.showToast({ body: {...} })`, Kilo `{ id, server }`, named `server` export for OpenCode, and graceful no-op when the method is absent.
 
-If the architect rejects the flag semantics or the plugin cache, amend Task 1 and ADR-0049 before implementation.
+If the architect rejects the flag semantics or the plugin cache, amend Task 1 and ADR-0050 before implementation.
 
 ### Required: owner decision recorded
 
@@ -175,7 +175,7 @@ git commit -m "feat(plugins): add opt-in update notifier for OpenCode and Kilo C
 **Files:**
 - Modify: `README.md` (interim registration, runtime gate, toast, cache)
 - Modify: `docs/ai/architecture.md` (notifier entrypoints, plugin-owned cache, interim manual registration)
-- Create: `docs/ai/decisions/ADR-0049-runtime-update-notifier.md`
+- Create: `docs/ai/decisions/ADR-0050-runtime-update-notifier.md`
 - Modify: `RELEASE.md` (release notes: opt-in plugin, no CLI behavior change)
 - Create/append: `docs/ai/logs/2026-11.md`
 - Validate: manual OpenCode and Kilo Code runs
@@ -189,7 +189,7 @@ git commit -m "feat(plugins): add opt-in update notifier for OpenCode and Kilo C
 - `WAYFORGE_UPDATE_CHECK=1` (or `true`) enables the check when the plugin is registered.
 - The toast appears once per version, only when a newer version exists, and only in a runtime session (`session.created`).
 - The message points at `wfg upgrade`; `wfg self-update` is not mentioned.
-- ADR-0049 records: the affirmative `WAYFORGE_UPDATE_CHECK` gate; the plugin-owned cache and why it is not the withdrawn CLI cache; the network/trust boundary (constant release root, redirect validation, constant `User-Agent`) and no-mutation guarantee; the OpenCode/Kilo module-shape difference; graceful degradation and the fire-and-forget hook; the interim manual-registration path; #273 as the follow-up for installer selection.
+- ADR-0050 records: the affirmative `WAYFORGE_UPDATE_CHECK` gate; the plugin-owned cache and why it is not the withdrawn CLI cache; the network/trust boundary (constant release root, redirect validation, constant `User-Agent`) and no-mutation guarantee; the OpenCode/Kilo module-shape difference; graceful degradation and the fire-and-forget hook; the interim manual-registration path; #273 as the follow-up for installer selection.
 - The 2026-11 log records the plan, tests, manual results, and any runtime gaps.
 
 **Step 2: Add validation**
@@ -215,7 +215,7 @@ Human-owned (exact procedure):
 
 - README: add a short "Optional: update notifier" subsection with manual registration (interim), the runtime gate values, the toast behavior, the cache location, and the note that it never updates anything. Note that #273 will add `--plugins` later.
 - Architecture: add the notifier entrypoints, the plugin-owned cache boundary, and the interim manual-registration path; state that CLI commands still never check for releases.
-- ADR-0049: record the decisions and the #273 follow-up.
+- ADR-0050: record the decisions and the #273 follow-up.
 - RELEASE: note the optional plugin and that default installs are unchanged.
 - Log: short factual entry with validation evidence.
 
@@ -231,7 +231,7 @@ Expected: agent checks pass; human validation above passes or gaps are documente
 **Step 5: Commit**
 
 ```sh
-git add README.md docs/ai/architecture.md docs/ai/decisions/ADR-0049-runtime-update-notifier.md RELEASE.md docs/ai/logs/2026-11.md
+git add README.md docs/ai/architecture.md docs/ai/decisions/ADR-0050-runtime-update-notifier.md RELEASE.md docs/ai/logs/2026-11.md
 git commit -m "docs: document opt-in update notifier (Issue #239)"
 ```
 
@@ -264,7 +264,7 @@ git commit -m "docs: document opt-in update notifier (Issue #239)"
 - [ ] Tests cover the runtime gate, cache/fetch/decision logic, both entrypoints, and failure paths.
 - [ ] Manual validation passes in OpenCode and both Kilo Code surfaces (CLI and VS Code extension), or gaps are documented.
 - [ ] `make check` is green.
-- [ ] README, architecture, ADR-0049, RELEASE, and the monthly log are updated.
+- [ ] README, architecture, ADR-0050, RELEASE, and the monthly log are updated.
 
 ## Out of scope
 
@@ -287,7 +287,7 @@ git commit -m "docs: document opt-in update notifier (Issue #239)"
 | OpenCode/Kilo API drift | Use only documented `event`/`session.created` and `client.tui.showToast`; wrap every call in try/catch; no-op when absent; manual validation on both runtimes. |
 | Automatic network access from every project | The plugin must be registered and `WAYFORGE_UPDATE_CHECK` must be `1`/`true`; constant egress root and redirect allowlist; 24-hour cache; 5-second timeout; no mutation. |
 | Two runtimes share one plugin directory but need different module shapes | Separate thin `index.js`/`kilo.js` entrypoints over one core. |
-| Cache location contradicts ADR-0047's withdrawn state directory | ADR-0049 records a plugin-scoped cache decision and explicitly does not resurrect CLI state/env behavior; architect gate reviews it. |
+| Cache location contradicts ADR-0047's withdrawn state directory | ADR-0050 records a plugin-scoped cache decision and explicitly does not resurrect CLI state/env behavior; architect gate reviews it. |
 | Toast nags on every session | `notifiedVersion` in cache plus in-process guard; one toast per version. |
 
 ## Dependencies and blockers
