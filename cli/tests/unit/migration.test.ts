@@ -223,10 +223,9 @@ describe('legacy .opencode migration', () => {
 		}
 
 		const config = fs.readFileSync(configPath, 'utf8')
-		expect(config).toContain(
-			'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
-		)
-		expect(config).toContain('"skills": ["./.agents/skills"]')
+		const parsed = JSON.parse(config.slice(config.indexOf('{')))
+		expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(parsed.skills).toEqual(['./.agents/skills'])
 
 		await doInstall(installOptions(repo, 'opencode'))
 
@@ -248,19 +247,33 @@ describe('legacy .opencode migration', () => {
 
 		await doInstall(installOptions(repo, 'kilocode'))
 
-		expect(fs.pathExistsSync(
-			path.join(repo, '.opencode', 'plugins', 'ponytail', 'ponytail.mjs'),
-		)).toBe(false)
+		expect(
+			fs.pathExistsSync(
+				path.join(
+					repo,
+					'.opencode',
+					'plugins',
+					'ponytail',
+					'ponytail.mjs',
+				),
+			),
+		).toBe(false)
 		for (const configPath of [opencodeConfig, kiloConfig]) {
 			const config = fs.readFileSync(configPath, 'utf8')
-			expect(config).toContain(
-				'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
-			)
-			expect(config).toContain(
-				configPath === kiloConfig
-					? '"skills": { "paths": ["./.agents/skills"] }'
-					: '"skills": ["./.agents/skills"]',
-			)
+			if (configPath === kiloConfig) {
+				expect(config).toContain(
+					'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
+				)
+				expect(config).toContain(
+					'"skills": { "paths": ["./.agents/skills"] }',
+				)
+			} else {
+				const parsed = JSON.parse(config.slice(config.indexOf('{')))
+				expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
+				expect(parsed.skills).toEqual(['./.agents/skills'])
+				expect(Object.keys(parsed)).toContain('agents')
+				expect(Object.keys(parsed)).toContain('providers')
+			}
 			expect(config).not.toContain('.opencode/')
 		}
 	})
@@ -270,14 +283,12 @@ describe('legacy .opencode migration', () => {
 		seedLegacyConfig(repo, 'opencode')
 		captureLogs()
 
-		await doInstall(
-			installOptions(repo, 'opencode', { force: true }),
-		)
+		await doInstall(installOptions(repo, 'opencode', { force: true }))
 
 		expect(fs.pathExistsSync(path.join(repo, 'kilo.jsonc'))).toBe(false)
-		expect(
-			fs.readFileSync(path.join(repo, 'opencode.jsonc'), 'utf8'),
-		).toContain('"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]')
+		const content = fs.readFileSync(path.join(repo, 'opencode.jsonc'), 'utf8')
+		const parsed = JSON.parse(content.slice(content.indexOf('{')))
+		expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
 	})
 
 	it('preserves user-authored sibling configs during forced mixed refreshes', async () => {
@@ -419,16 +430,16 @@ describe('legacy .opencode migration', () => {
 		expect(dryRunLogs.filter((line) => line === blockLine)).toEqual([
 			blockLine,
 		])
-		expect(realLogs.filter((line) => line === blockLine)).toEqual([blockLine])
+		expect(realLogs.filter((line) => line === blockLine)).toEqual([
+			blockLine,
+		])
 		expect(
 			dryRunLogs.some((line) =>
 				line.includes('DRY-RUN: install would fail - 1 path(s)'),
 			),
 		).toBe(true)
 		expect(
-			realLogs.some((line) =>
-				line.includes('repo bootstrap complete'),
-			),
+			realLogs.some((line) => line.includes('repo bootstrap complete')),
 		).toBe(false)
 	})
 
@@ -449,12 +460,18 @@ describe('legacy .opencode migration', () => {
 		).rejects.toThrow('process.exit:1')
 
 		expect(
-			fs.readFileSync(path.join(repo, '.opencode', 'agents', 'local.md'), 'utf8'),
+			fs.readFileSync(
+				path.join(repo, '.opencode', 'agents', 'local.md'),
+				'utf8',
+			),
 		).toBe('# local agent\n')
 		expect(readManagedManifest(repo)).not.toContain('.opencode/agents')
 		uninstallCommand({ repo, dryRun: false })
 		expect(
-			fs.readFileSync(path.join(repo, '.opencode', 'agents', 'local.md'), 'utf8'),
+			fs.readFileSync(
+				path.join(repo, '.opencode', 'agents', 'local.md'),
+				'utf8',
+			),
 		).toBe('# local agent\n')
 	})
 
@@ -494,7 +511,10 @@ describe('legacy .opencode migration', () => {
 			fs.symlinkSync(target, path.join(repo, '.opencode'), 'dir')
 			const logs = captureLogs()
 
-			await doInstall({ ...installOptions(repo, 'opencode'), dryRun: true })
+			await doInstall({
+				...installOptions(repo, 'opencode'),
+				dryRun: true,
+			})
 			const dryRunLogs = [...logs]
 			mockExit()
 			await expect(
@@ -503,12 +523,21 @@ describe('legacy .opencode migration', () => {
 			const realLogs = logs.slice(dryRunLogs.length)
 
 			const blocker = '[wayforge]   - .opencode'
-			expect(dryRunLogs.filter((line) => line === blocker)).toEqual([blocker])
-			expect(realLogs.filter((line) => line === blocker)).toEqual([blocker])
+			expect(dryRunLogs.filter((line) => line === blocker)).toEqual([
+				blocker,
+			])
+			expect(realLogs.filter((line) => line === blocker)).toEqual([
+				blocker,
+			])
 			expect(
-				fs.readFileSync(path.join(target, 'agents', 'planner.md'), 'utf8'),
+				fs.readFileSync(
+					path.join(target, 'agents', 'planner.md'),
+					'utf8',
+				),
 			).toBe('# linked legacy planner\n')
-			expect(fs.pathExistsSync(path.join(target, 'agents', 'empty'))).toBe(true)
+			expect(
+				fs.pathExistsSync(path.join(target, 'agents', 'empty')),
+			).toBe(true)
 		},
 	)
 

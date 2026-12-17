@@ -116,14 +116,18 @@ describe('install layout integration', () => {
 				path.join(repo, configFileFor(runtime)),
 				'utf8',
 			)
-			expect(config).toContain(
-				'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
-			)
-			expect(config).toContain(
-				runtime === 'opencode'
-					? '"skills": ["./.agents/skills"]'
-					: '"skills": { "paths": ["./.agents/skills"] }',
-			)
+			if (runtime === 'opencode') {
+				const parsed = JSON.parse(config.slice(config.indexOf('{')))
+				expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
+				expect(parsed.skills).toEqual(['./.agents/skills'])
+			} else {
+				expect(config).toContain(
+					'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
+				)
+				expect(config).toContain(
+					'"skills": { "paths": ["./.agents/skills"] }',
+				)
+			}
 			expect(config).not.toContain('.opencode/')
 
 			const pointerRoot = pointerRootFor(runtime)
@@ -379,13 +383,12 @@ describe('install layout integration', () => {
 	it.each([
 		{
 			providers: 'free-tier',
-			enabledProviders: '"enabled_providers": ["opencode"]',
+			enabledProviders: ['opencode'],
 			providerBlocks: [] as string[],
 		},
 		{
 			providers: 'openai,github-copilot',
-			enabledProviders:
-				'"enabled_providers": ["opencode", "openai", "github-copilot"]',
+			enabledProviders: ['opencode', 'openai', 'github-copilot'],
 			providerBlocks: ['"openai":', '"github-copilot":'],
 		},
 	])(
@@ -397,7 +400,8 @@ describe('install layout integration', () => {
 				path.join(repo, configFileFor('opencode')),
 				'utf8',
 			)
-			expect(config).toContain(enabledProviders)
+			const parsed = JSON.parse(config.slice(config.indexOf('{')))
+			expect(parsed.enabled_providers).toEqual(enabledProviders)
 			expect(
 				fs.pathExistsSync(path.join(repo, '.agents', 'agents')),
 			).toBe(true)
@@ -437,9 +441,11 @@ describe('install layout integration', () => {
 			path.join(repo, configFileFor('opencode')),
 			'utf8',
 		)
-		expect(config).toContain(
-			'"enabled_providers": ["opencode", "openai-compatible"]',
-		)
+		const parsed = JSON.parse(config.slice(config.indexOf('{')))
+		expect(parsed.enabled_providers).toEqual([
+			'opencode',
+			'openai-compatible',
+		])
 		expect(config).toContain('"openai-compatible":')
 		for (const model of [
 			'kimi-k2.6',
@@ -495,10 +501,9 @@ describe('install layout integration', () => {
 			path.join(repo, configFileFor('opencode')),
 			'utf8',
 		)
-		expect(config).toContain(
-			'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
-		)
-		expect(config).toContain('"skills": ["./.agents/skills"]')
+		const parsed = JSON.parse(config.slice(config.indexOf('{')))
+		expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(parsed.skills).toEqual(['./.agents/skills'])
 	})
 
 	it('uninstall removes the .agents tree, pointers, and manifest', async () => {

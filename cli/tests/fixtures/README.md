@@ -5,9 +5,9 @@ OpenCode V2 config schema so tests can validate generated configs without
 network access.
 
 - **Source URL:** https://opencode.ai/config.json
-- **Fetch date:** 2026-11-02
-- **Raw size:** 71,447 bytes
-- **Vendored size:** 71,236 bytes (pretty-printed JSON + trailing newline)
+- **Fetch date:** 2026-12-17
+- **Raw size:** 81,621 bytes
+- **Vendored size:** 81,410 bytes (pretty-printed JSON + trailing newline)
 
 ## Transform applied (the only one)
 
@@ -28,6 +28,10 @@ inside the containing object, so the schema resolves fully offline. Exactly
 deprecated top-level `small_model` `$ref`). No other constraint was changed:
 no properties, required lists, enums, patterns, or `$defs` were pruned,
 renamed, or edited.
+
+## Upstream drift since 2026-11-02
+
+- New top-level `properties`: `automations`, `identities`.
 
 ## Refresh procedure
 

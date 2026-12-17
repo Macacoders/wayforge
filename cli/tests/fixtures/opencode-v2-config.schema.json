@@ -14,8 +14,7 @@
     "model": {
       "anyOf": [
         {
-          "type": "string",
-          "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+          "$ref": "#/$defs/Config.ModelShort"
         },
         {
           "type": "object",
@@ -83,6 +82,10 @@
       "type": "string",
       "description": "IANA time zone for schedules, e.g. America/Los_Angeles. Defaults to the server's local zone"
     },
+    "automations": {
+      "type": "boolean",
+      "description": "Run prompts, shell commands or Code Mode actions on a timer, on a cron schedule, or on push events from connected MCP servers. Defaults to true; set false to disable."
+    },
     "permissions": {
       "$ref": "#/$defs/Permission.Ruleset",
       "description": "Ordered tool permission rules applied to agent tool use"
@@ -97,11 +100,15 @@
             "enum": [
               "provider.use",
               "tool.use",
+              "experimental.tool.auto",
+              "experimental.permission.save",
+              "experimental.server.pair",
               "integration.connect",
               "integration.use",
               "mcp.use",
               "skill.use",
-              "plugin.use"
+              "plugin.use",
+              "websearch.use"
             ]
           },
           "resource": {
@@ -319,6 +326,9 @@
           "type": "boolean",
           "description": "Enable automatic compaction when context is full (default: true)"
         },
+        "background": {
+          "type": "boolean"
+        },
         "keep": {
           "type": "object",
           "properties": {
@@ -487,19 +497,170 @@
         "$ref": "#/$defs/Config.ProviderEncoded"
       }
     },
+    "identities": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Config.Identity.OidcEncoded"
+          },
+          {
+            "$ref": "#/$defs/Config.Identity.CommandEncoded"
+          }
+        ]
+      },
+      "description": "Named ways to get a token from a company identity provider, which providers and remote MCP servers name in `identity`."
+    },
     "experimental": {
       "type": "object",
       "properties": {
         "portable_shell_scanner": {
           "type": "boolean"
         },
+        "codemode_vm": {
+          "type": "boolean"
+        },
+        "session_tools": {
+          "type": "boolean"
+        },
+        "all_flags": {
+          "type": "boolean"
+        },
         "todo": {
           "type": "boolean"
         },
-        "background_compaction": {
+        "media_blob": {
           "type": "boolean"
         },
-        "media_blob": {
+        "session_asset": {
+          "type": "boolean"
+        },
+        "artifacts": {
+          "type": "boolean"
+        },
+        "console_watches": {
+          "type": "boolean"
+        },
+        "model_promotions": {
+          "type": "boolean"
+        },
+        "model_speeds": {
+          "type": "boolean"
+        },
+        "full_codemode": {
+          "type": "boolean"
+        },
+        "codemode_wait": {
+          "type": "boolean"
+        },
+        "subagent_join": {
+          "type": "boolean"
+        },
+        "codemode_repl": {
+          "type": "boolean"
+        },
+        "codemode_shell_timeout": {
+          "type": "boolean"
+        },
+        "codemode_agents": {
+          "type": "boolean"
+        },
+        "machines": {
+          "type": "boolean"
+        },
+        "home_memory": {
+          "type": "boolean"
+        },
+        "project_overlay": {
+          "type": "boolean"
+        },
+        "opencode_api": {
+          "type": "boolean"
+        },
+        "idle_compaction": {
+          "type": "boolean"
+        },
+        "compaction_jobs": {
+          "type": "boolean"
+        },
+        "sqlite_fts": {
+          "type": "boolean"
+        },
+        "portkey": {
+          "type": "boolean"
+        },
+        "bifrost": {
+          "type": "boolean"
+        },
+        "identity_status": {
+          "type": "boolean"
+        },
+        "browser_stream_tunnel": {
+          "type": "boolean"
+        },
+        "rich_media": {
+          "type": "boolean"
+        },
+        "mcp_apps": {
+          "type": "boolean"
+        },
+        "no_project": {
+          "type": "boolean"
+        },
+        "sidebar_multi_select": {
+          "type": "boolean"
+        },
+        "env_secrets": {
+          "type": "boolean"
+        },
+        "video_generate": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Config.ModelShort"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "providerID": {
+                          "type": "string",
+                          "pattern": "^[^/#]+$"
+                        },
+                        "model": {
+                          "type": "string",
+                          "pattern": "^[^#]+$"
+                        },
+                        "variant": {
+                          "type": "string",
+                          "pattern": "^[^#]+$"
+                        }
+                      },
+                      "required": [
+                        "providerID",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "duration": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "part_rows": {
           "type": "boolean"
         },
         "image_generate": {
@@ -513,8 +674,7 @@
                 "model": {
                   "anyOf": [
                     {
-                      "type": "string",
-                      "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+                      "$ref": "#/$defs/Config.ModelShort"
                     },
                     {
                       "type": "object",
@@ -545,12 +705,6 @@
             }
           ]
         },
-        "schedules": {
-          "type": "boolean"
-        },
-        "artifacts": {
-          "type": "boolean"
-        },
         "subagent_depth": {
           "type": "integer",
           "minimum": 0,
@@ -560,6 +714,22 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "type": "boolean",
+              "enum": [
+                false
+              ]
+            }
+          ]
+        },
+        "machine_relays": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             {
               "type": "boolean",
@@ -579,11 +749,15 @@
                 "enum": [
                   "provider.use",
                   "tool.use",
+                  "experimental.tool.auto",
+                  "experimental.permission.save",
+                  "experimental.server.pair",
                   "integration.connect",
                   "integration.use",
                   "mcp.use",
                   "skill.use",
-                  "plugin.use"
+                  "plugin.use",
+                  "websearch.use"
                 ]
               },
               "resource": {
@@ -1640,6 +1814,10 @@
       ],
       "additionalProperties": false
     },
+    "Config.ModelShort": {
+      "type": "string",
+      "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+    },
     "Permission.Effect": {
       "type": "string",
       "enum": [
@@ -1680,8 +1858,7 @@
         "model": {
           "anyOf": [
             {
-              "type": "string",
-              "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+              "$ref": "#/$defs/Config.ModelShort"
             },
             {
               "type": "object",
@@ -1824,7 +2001,7 @@
         "auto",
         "2026-07-28"
       ],
-      "description": "MCP protocol negotiation. \"legacy\" (default) opens with the initialize handshake and speaks protocol revisions up to 2025-11-25. \"auto\" probes for the 2026-07-28 revision and falls back to legacy when the server does not support it. \"2026-07-28\" requires that revision and fails otherwise."
+      "description": "MCP protocol negotiation. \"auto\" (default) probes for the 2026-07-28 revision and falls back to legacy when the server does not support it. \"legacy\" opens with the initialize handshake and speaks protocol revisions up to 2025-11-25. \"2026-07-28\" requires that revision and fails otherwise."
     },
     "Mcp.LocalConfigEncoded": {
       "type": "object",
@@ -1879,6 +2056,9 @@
         },
         "protocol": {
           "$ref": "#/$defs/Mcp.Protocol"
+        },
+        "pool": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1944,6 +2124,9 @@
             }
           ]
         },
+        "identity": {
+          "type": "string"
+        },
         "disabled": {
           "type": "boolean"
         },
@@ -1973,6 +2156,9 @@
         },
         "protocol": {
           "$ref": "#/$defs/Mcp.Protocol"
+        },
+        "pool": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2000,8 +2186,7 @@
         "model": {
           "anyOf": [
             {
-              "type": "string",
-              "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+              "$ref": "#/$defs/Config.ModelShort"
             },
             {
               "type": "object",
@@ -2224,6 +2409,9 @@
         "cacheFormat": {
           "$ref": "#/$defs/Model.CacheFormat"
         },
+        "requireSignature": {
+          "type": "boolean"
+        },
         "mediaInput": {
           "$ref": "#/$defs/Model.MediaInput"
         }
@@ -2324,6 +2512,27 @@
         "none"
       ]
     },
+    "Provider.Tls": {
+      "type": "object",
+      "properties": {
+        "cert": {
+          "type": "string",
+          "description": "PEM client certificate, usually `{file:/path/to/client.pem}`"
+        },
+        "key": {
+          "type": "string",
+          "description": "PEM private key, usually `{file:/path/to/client.key}`"
+        },
+        "passphrase": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cert",
+        "key"
+      ],
+      "additionalProperties": false
+    },
     "Config.Provider.Settings": {
       "type": "object",
       "properties": {
@@ -2377,6 +2586,9 @@
         },
         "encoding": {
           "$ref": "#/$defs/Provider.Encoding"
+        },
+        "tls": {
+          "$ref": "#/$defs/Provider.Tls"
         }
       },
       "allOf": [
@@ -2393,6 +2605,15 @@
         }
       ]
     },
+    "Config.Provider.DiscoveryFormat": {
+      "type": "string",
+      "enum": [
+        "openai",
+        "openrouter",
+        "litellm"
+      ],
+      "description": "How to read the gateway's model list: `openai` reads model IDs, `openrouter` also limits, modalities, tool and reasoning support and prices, `litellm` reads LiteLLM's `/v1/model/info`."
+    },
     "Model.Type": {
       "anyOf": [
         {
@@ -2400,7 +2621,12 @@
           "enum": [
             "chat",
             "decision",
-            "image"
+            "image",
+            "video",
+            "realtime",
+            "embedding",
+            "transcription",
+            "speech"
           ]
         },
         {
@@ -2435,16 +2661,55 @@
         "cacheFormat": {
           "$ref": "#/$defs/Model.CacheFormat"
         },
+        "requireSignature": {
+          "type": "boolean"
+        },
         "supportsThinkingBlockBinding": {
           "type": "boolean"
         },
         "supportsEffortUpdates": {
           "type": "boolean"
         },
+        "supportsSystemUpdates": {
+          "type": "boolean"
+        },
         "mediaInput": {
           "$ref": "#/$defs/Model.MediaInput"
         }
       },
+      "additionalProperties": false
+    },
+    "Model.RealtimeAuth": {
+      "type": "string",
+      "enum": [
+        "ephemeral",
+        "none",
+        "direct"
+      ]
+    },
+    "Model.Realtime": {
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "type": "string"
+        },
+        "transports": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "webrtc",
+              "websocket"
+            ]
+          }
+        },
+        "auth": {
+          "$ref": "#/$defs/Model.RealtimeAuth"
+        }
+      },
+      "required": [
+        "protocol"
+      ],
       "additionalProperties": false
     },
     "Config.Model.Settings": {
@@ -2472,6 +2737,14 @@
             ]
           }
         }
+      ]
+    },
+    "Tool.FreeformFormat": {
+      "type": "string",
+      "enum": [
+        "text",
+        "regex",
+        "lark"
       ]
     },
     "Config.Model.Reasoning": {
@@ -2538,6 +2811,12 @@
       "properties": {
         "tools": {
           "type": "boolean"
+        },
+        "freeform": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Tool.FreeformFormat"
+          }
         },
         "input": {
           "type": "array",
@@ -2662,6 +2941,9 @@
         "package": {
           "type": "string"
         },
+        "realtime": {
+          "$ref": "#/$defs/Model.Realtime"
+        },
         "settings": {
           "$ref": "#/$defs/Config.Model.Settings"
         },
@@ -2777,6 +3059,26 @@
         "body": {
           "type": "object"
         },
+        "identity": {
+          "type": "string"
+        },
+        "discovery": {
+          "type": "object",
+          "properties": {
+            "format": {
+              "$ref": "#/$defs/Config.Provider.DiscoveryFormat"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^\\/(?![/\\\\])[^\\\\\\s]*$",
+              "description": "The model list's URL path on the host of `settings.baseURL`, such as `/v1/models`. It isn't appended to the base URL's path. Defaults to the base URL's path plus `/models`, or for `litellm` that path without a trailing `/v1` plus `/v1/model/info`."
+            }
+          },
+          "required": [
+            "format"
+          ],
+          "additionalProperties": false
+        },
         "models": {
           "type": "object",
           "additionalProperties": {
@@ -2784,6 +3086,89 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "Config.Identity.Token": {
+      "type": "string",
+      "enum": [
+        "access",
+        "id"
+      ],
+      "description": "Which token to send: \"access\" (default), the access token, or \"id\", the OpenID Connect ID token, for gateways that validate ID tokens."
+    },
+    "Config.Identity.OidcEncoded": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "oidc"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the sign-in, such as Acme SSO. Providers offer it as \"Sign in with <name>\" in /connect."
+        },
+        "issuer": {
+          "type": "string",
+          "description": "OpenID Connect issuer URL. Its endpoints are discovered from /.well-known/openid-configuration."
+        },
+        "client_id": {
+          "type": "string",
+          "description": "Client ID registered with the identity provider."
+        },
+        "client_secret": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "token": {
+          "$ref": "#/$defs/Config.Identity.Token"
+        },
+        "callback_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "redirect_uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "issuer",
+        "client_id"
+      ],
+      "additionalProperties": false
+    },
+    "Config.Identity.CommandEncoded": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "command"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "Name shown in messages, such as Acme SSO."
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Program and arguments that print a token: either the bare token, or JSON with \"token\" and an optional \"expires_at\" (ISO 8601 or Unix seconds). Runs on the machine running the opencode server."
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "command"
+      ],
       "additionalProperties": false
     }
   },

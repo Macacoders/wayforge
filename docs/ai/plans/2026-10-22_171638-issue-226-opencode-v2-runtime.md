@@ -1,8 +1,8 @@
 ---
-status: planned
+status: in-progress
 created: 2026-10-22
 updated: 2026-12-17
-task: 0/7
+task: 1/7
 sequence: B
 issue: 279
 parent_issue: 226
