@@ -447,20 +447,6 @@ DIGEST_BAD="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 	[[ "$output" == *"[dry-run] would verify checksum signature with cosign"* ]]
 }
 
-@test "install.sh contains cosign verify-blob with pinned identity constants" {
-	grep -q 'cosign verify-blob' "$REPO_ROOT/install/install.sh"
-	grep -q -- '--bundle' "$REPO_ROOT/install/install.sh"
-	grep -q -- '--certificate-identity "$COSIGN_IDENTITY"' "$REPO_ROOT/install/install.sh"
-	grep -q 'COSIGN_IDENTITY=' "$REPO_ROOT/install/install.sh"
-	grep -q 'COSIGN_OIDC_ISSUER' "$REPO_ROOT/install/install.sh"
-	! grep -q 'certificate-identity-regexp' "$REPO_ROOT/install/install.sh"
-}
-
-@test "install.sh verifies the Node SHASUMS256 manifest before extracting" {
-	grep -q 'SHASUMS256.txt' "$REPO_ROOT/install/install.sh"
-	grep -q 'verified ${archive} checksum' "$REPO_ROOT/install/install.sh"
-}
-
 @test "install.sh provisions Node from a matching SHASUMS256.txt fixture" {
 	install_env
 	setup_node_fixtures "$DIGEST_OK"

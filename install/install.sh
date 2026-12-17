@@ -345,6 +345,13 @@ signed_era() {
 	version_ge "${TAG#v}" "$COSIGN_REQUIRED_FROM"
 }
 
+# signature_required
+# Returns 0 when the signed-era policy applies and the user has not opted out
+# with --allow-unsigned / WAYFORGE_ALLOW_UNSIGNED=1.
+signature_required() {
+	signed_era && [ "$ALLOW_UNSIGNED" != "1" ]
+}
+
 # checksum_for <asset-name>
 # Looks up the digest for an asset in $TMP_CHECKSUMS. Release checksums are
 # generated with paths ("dist/wayforge-*"), so entries are matched by
@@ -388,7 +395,7 @@ verify_checksum_signature() {
 	local checksum_url="$1"
 	[ -n "$TMP_CHECKSUMS" ] || return 0
 	if ! command -v cosign >/dev/null 2>&1; then
-		if signed_era && [ "$ALLOW_UNSIGNED" != "1" ]; then
+		if signature_required; then
 			echo "error: cosign is required to verify ${TAG}; install cosign or pass --allow-unsigned to skip signature verification" >&2
 			return 1
 		fi
@@ -401,7 +408,7 @@ verify_checksum_signature() {
 	case "$bundle_rc" in
 	0) ;;
 	1)
-		if signed_era && [ "$ALLOW_UNSIGNED" != "1" ]; then
+		if signature_required; then
 			echo "error: cosign signature bundle is missing for ${TAG}; refusing an unsigned install (pass --allow-unsigned to override)" >&2
 			return 1
 		fi
@@ -630,7 +637,7 @@ run_install() {
 		if command -v cosign >/dev/null 2>&1; then
 			echo "[dry-run] bundle URL: ${checksum_url}.sigstore.json"
 			echo "[dry-run] would verify checksum signature with cosign"
-		elif signed_era && [ "$ALLOW_UNSIGNED" != "1" ]; then
+		elif signature_required; then
 			echo "[dry-run] cosign not found; signed-era releases require cosign or --allow-unsigned"
 		else
 			echo "[dry-run] cosign not found; checksum signature verification will be skipped"
@@ -672,7 +679,7 @@ run_install() {
 	1)
 		rm -f "$TMP_CHECKSUMS"
 		TMP_CHECKSUMS=""
-		if signed_era && [ "$ALLOW_UNSIGNED" != "1" ]; then
+		if signature_required; then
 			echo "error: wayforge-checksums.txt is missing for ${TAG}; refusing an unverified install (pass --allow-unsigned to override)" >&2
 			exit 1
 		fi

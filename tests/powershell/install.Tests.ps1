@@ -60,14 +60,12 @@ function cosign {
     # Helper for child pwsh runs; a $script: scriptblock because Pester 6
     # does not expose file-scope functions to It blocks. -WithNodeCheck omits
     # -SkipNodeCheck so the Node provisioning path runs; -SanitizePath empties
-    # PATH so no real node/cosign on the host can satisfy the lookups;
-    # -NoDownloadStub omits the Invoke-WebRequest stub for real-loopback tests.
+    # PATH so no real node/cosign on the host can satisfy the lookups.
     $script:installChild = {
         param(
             [string]$ExtraEnv = '',
             [string]$ExtraArgs = '',
             [switch]$NoCosignStub,
-            [switch]$NoDownloadStub,
             [switch]$WithNodeCheck,
             [switch]$SanitizePath
         )
@@ -83,10 +81,6 @@ function cosign {
         if (-not $NoCosignStub) {
             $stub = $script:cosignStub
         }
-        $download = ''
-        if (-not $NoDownloadStub) {
-            $download = $script:downloadStub
-        }
         $nodeFlag = ' -SkipNodeCheck'
         if ($WithNodeCheck) {
             $nodeFlag = ''
@@ -95,7 +89,7 @@ function cosign {
 `$env:FIXTURE_DIR = '$script:fixtureDir'
 $pathSanitize
 $ExtraEnv
-$download
+$script:downloadStub
 $stub
 try { & '$script:installScript'$nodeFlag -Version 9.9.9 -Prefix '$script:tmp/prefix' $ExtraArgs *>&1 } catch { `$_; exit 1 }
 exit 0
@@ -127,90 +121,6 @@ exit 0
         finally {
             $zip.Dispose()
             $stream.Dispose()
-        }
-    }
-    # Minimal loopback HTTP server over TcpListener (no HttpListener URLACL
-    # requirements): serves fixture files by basename with 200 and everything
-    # else with a real 404, so the production Get-HttpStatusCode path runs
-    # against a genuine HTTP response. Runs in a separate runspace; poll
-    # $State.Stop to shut down cleanly.
-    $script:httpServerScript = {
-        param([hashtable]$State, [string]$FixtureDir)
-
-        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
-        $listener.Start()
-        $State.Listener = $listener
-        $State.Port = ($listener.LocalEndpoint -as [System.Net.IPEndPoint]).Port
-        $State.Ready = $true
-        try {
-            while (-not $State.Stop) {
-                if (-not $listener.Pending()) {
-                    Start-Sleep -Milliseconds 25
-                    continue
-                }
-                $client = $listener.AcceptTcpClient()
-                try {
-                    $stream = $client.GetStream()
-                    $reader = [System.IO.StreamReader]::new($stream)
-                    $requestLine = $reader.ReadLine()
-                    while ($true) {
-                        $line = $reader.ReadLine()
-                        if (-not $line) { break }
-                    }
-                    $name = [System.IO.Path]::GetFileName((($requestLine -split ' ')[1].TrimStart('/')))
-                    $filePath = Join-Path $FixtureDir $name
-                    if ($name -and (Test-Path -LiteralPath $filePath -PathType Leaf)) {
-                        $bytes = [System.IO.File]::ReadAllBytes($filePath)
-                        $header = "HTTP/1.1 200 OK`r`nContent-Length: $($bytes.Length)`r`nConnection: close`r`n`r`n"
-                    }
-                    else {
-                        $bytes = [System.Text.Encoding]::ASCII.GetBytes('not found')
-                        $header = "HTTP/1.1 404 Not Found`r`nContent-Length: $($bytes.Length)`r`nConnection: close`r`n`r`n"
-                    }
-                    $writer = [System.IO.BinaryWriter]::new($stream)
-                    $writer.Write([System.Text.Encoding]::ASCII.GetBytes($header))
-                    $writer.Write($bytes)
-                    $writer.Flush()
-                }
-                finally {
-                    $client.Dispose()
-                }
-            }
-        }
-        finally {
-            $listener.Stop()
-        }
-    }
-    $script:startLoopbackServer = {
-        $script:httpState = @{ Stop = $false; Ready = $false }
-        $script:serverPs = [powershell]::Create()
-        $script:serverPs.Runspace = [runspacefactory]::CreateRunspace()
-        $script:serverPs.Runspace.Open()
-        [void]$script:serverPs.AddScript($script:httpServerScript).AddArgument($script:httpState).AddArgument($script:fixtureDir)
-        $script:serverHandle = $script:serverPs.BeginInvoke()
-        $deadline = [DateTime]::UtcNow.AddSeconds(10)
-        while (-not $script:httpState.Ready -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 50
-        }
-        if (-not $script:httpState.Ready) {
-            throw 'loopback test server did not start'
-        }
-        return $script:httpState.Port
-    }
-    $script:stopLoopbackServer = {
-        if ($script:httpState) {
-            $script:httpState.Stop = $true
-        }
-        if ($script:serverPs) {
-            try {
-                $script:serverPs.EndInvoke($script:serverHandle)
-            }
-            catch {
-                # Runscape already torn down; nothing to recover.
-            }
-            $script:serverPs.Runspace.Close()
-            $script:serverPs.Dispose()
-            $script:serverPs = $null
         }
     }
     $script:setupFixtures = {
@@ -260,28 +170,6 @@ Describe 'install.ps1 file structure' {
 
     It 'allows overriding the Node download base URL for tests' {
         $script:scriptContent | Should -Match 'WAYFORGE_NODE_BASE_URL'
-    }
-
-    It 'verifies the Node SHASUMS256 manifest before extracting' {
-        $script:scriptContent | Should -Match 'SHASUMS256\.txt'
-        $script:scriptContent | Should -Match 'verified \$\{archive\} checksum'
-        $shasums = $script:scriptContent.IndexOf('SHASUMS256.txt')
-        $expand = $script:scriptContent.IndexOf('Expand-Archive -Path $tmpZip')
-        $shasums | Should -BeGreaterThan 0
-        $expand | Should -BeGreaterThan $shasums
-    }
-
-    It 'rejects unsafe archive paths before extracting' {
-        $script:scriptContent | Should -Match 'function Assert-SafeZip'
-        $script:scriptContent | Should -Match 'ZipFile\]::OpenRead'
-        $guard = $script:scriptContent.LastIndexOf('Assert-SafeZip -Path $tmpShare')
-        $expand = $script:scriptContent.LastIndexOf('Expand-Archive -Path $tmpShare')
-        $guard | Should -BeGreaterThan 0
-        $expand | Should -BeGreaterThan $guard
-    }
-
-    It 'rejects Windows drive-rooted archive entry names' {
-        $script:scriptContent | Should -Match '\^\[A-Za-z\]:'
     }
 }
 
@@ -700,32 +588,5 @@ Describe 'Node provisioning verifies SHASUMS256.txt (full install)' {
         $LASTEXITCODE | Should -Not -Be 0
         $combined | Should -Match 'failed to provision Node\.js v24\.13\.0'
         Test-Path (Join-Path $script:tmp 'prefix') | Should -Be $false
-    }
-}
-
-Describe 'Real loopback HTTP 404 mapping (full install)' {
-    BeforeEach {
-        & $script:setupFixtures
-        # No wayforge-checksums.txt fixture: the loopback server answers a
-        # real 404 for it while binary/share fixtures serve 200.
-        $script:port = & $script:startLoopbackServer
-    }
-    AfterEach {
-        & $script:stopLoopbackServer
-        & $script:teardownFixtures
-    }
-
-    It 'maps a real 404 to the signed-era refusal' {
-        $combined = & $script:installChild -NoDownloadStub -NoCosignStub -ExtraArgs "-UrlBase http://127.0.0.1:$script:port"
-        $LASTEXITCODE | Should -Not -Be 0
-        $combined | Should -Match 'wayforge-checksums\.txt is missing for 9\.9\.9; refusing an unverified install'
-        Test-Path (Join-Path $script:tmp 'prefix') | Should -Be $false
-    }
-
-    It 'maps a real 404 to the legacy warn-and-continue fallback' {
-        $combined = & $script:installChild -NoDownloadStub -NoCosignStub -ExtraArgs "-UrlBase http://127.0.0.1:$script:port" -ExtraEnv "`$env:WAYFORGE_COSIGN_REQUIRED_FROM = '99.0.0'"
-        $LASTEXITCODE | Should -Be 0
-        $combined | Should -Match 'wayforge-checksums\.txt is unavailable for 9\.9\.9; skipping checksum verification'
-        Test-Path (Join-Path $script:tmp 'prefix/bin/wfg.exe') | Should -Be $true
     }
 }

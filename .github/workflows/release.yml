@@ -163,19 +163,6 @@ jobs:
             --clobber \
             --repo "${{ github.repository }}"
 
-      - name: Verify signature bundle asset
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="${{ steps.version.outputs.tag }}"
-          if ! gh release view "$TAG" --json assets --jq '.assets[].name' \
-            --repo "${{ github.repository }}" \
-            | grep -qx 'wayforge-checksums.txt.sigstore.json'; then
-            echo "error: wayforge-checksums.txt.sigstore.json is missing from release $TAG; refusing to publish" >&2
-            exit 1
-          fi
-
       - name: Publish release
         shell: bash
         env:

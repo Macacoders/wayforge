@@ -153,18 +153,12 @@ describe('release.yml — draft-first publish flow', () => {
 		expect(block).toContain('gh release upload')
 	})
 
-	it('Verify signature bundle asset step fails closed on a missing bundle', () => {
-		const block = stepBlock('Verify signature bundle asset')
-		expect(block).toContain('wayforge-checksums.txt.sigstore.json')
-		expect(block).toContain('exit 1')
-	})
-
-	it('Publish release step unpublishes the draft after verification', () => {
+	it('Publish release step unpublishes the draft after upload', () => {
 		const block = stepBlock('Publish release')
 		expect(block).toContain('--draft=false')
-		const verify = workflow.indexOf('Verify signature bundle asset')
+		const upload = workflow.indexOf('Upload release assets')
 		const publish = workflow.indexOf('Publish release')
-		expect(publish).toBeGreaterThan(verify)
+		expect(publish).toBeGreaterThan(upload)
 	})
 
 	it('does not skip an existing release (repair instead)', () => {

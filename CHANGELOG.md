@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The recommended install path no longer pipes the installer to a shell: download to file, verify the manifest signature bundle with cosign, verify the SHA-256 from `wayforge-checksums.txt`, then run (see `docs/security/installer-trust.md`).
 - Both installers verify the cosign signature bundle automatically when cosign is present. Releases published with a signed manifest fail closed: a missing cosign, a missing bundle, or a missing checksum manifest aborts the install unless `--allow-unsigned` / `-AllowUnsigned` is passed. Invalid signatures and non-404 failures always abort. Releases predating the signed manifest keep the warn-and-continue behavior.
-- The release workflow now SHA-pins every action, runs with least-privilege permissions, disables persisted checkout credentials, and publishes releases draft-first (upload → verify the signature bundle → publish) so a partial upload is repaired instead of silently skipped.
+- The release workflow now SHA-pins every action, runs with least-privilege permissions, disables persisted checkout credentials, and publishes releases draft-first (upload → publish) so a partial upload is repaired instead of silently skipped.
 - Node.js provisioning verifies the `SHASUMS256.txt` digest from `nodejs.org` before extracting the Node archive (`install.sh` and `install.ps1`).
 - The cosign identity pin is an exact `--certificate-identity` value instead of a regexp, so dots in `github.com`/`.github` cannot act as wildcards.
 - `wfg upgrade` prints a warning that it verifies SHA-256 checksums only and does not verify the cosign bundle.

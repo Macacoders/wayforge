@@ -394,16 +394,7 @@ function Assert-Checksum {
 function Test-VersionAtLeast {
     param([string]$Version, [string]$Minimum)
 
-    $v = $Version.TrimStart('v') -split '\.'
-    $m = $Minimum.TrimStart('v') -split '\.'
-    $max = [Math]::Max($v.Count, $m.Count)
-    for ($i = 0; $i -lt $max; $i++) {
-        $x = if ($i -lt $v.Count) { [int]$v[$i] } else { 0 }
-        $y = if ($i -lt $m.Count) { [int]$m[$i] } else { 0 }
-        if ($x -gt $y) { return $true }
-        if ($x -lt $y) { return $false }
-    }
-    return $true
+    return ([version]$Version.TrimStart('v')) -ge ([version]$Minimum.TrimStart('v'))
 }
 
 # Verifies the cosign bundle before any asset hash is checked. Policy mirrors
