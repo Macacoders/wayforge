@@ -194,6 +194,64 @@ export function parseAgentPermissions(
 	}
 }
 
+/**
+ * Render the OpenCode V2 `permissions:` rule list for one agent. Rules are
+ * `{ action, resource, effect }` triples in `agents.yml` order: scalars become
+ * one rule with `resource: "*"`, maps emit one rule per entry, `bash` maps to
+ * `shell` and `task` maps to `subagent` (deny `*` first, then allow entries).
+ */
+export function renderAgentV2PermissionBlock(
+	agentName: string,
+	permissionsFile: string,
+): string {
+	const perms = parseAgentPermissions(agentName, permissionsFile)
+
+	const rules: string[] = []
+	const push = (action: string, resource: string, effect: string): void => {
+		rules.push(`  - action: ${action}`)
+		rules.push(`    resource: "${resource}"`)
+		rules.push(`    effect: ${effect}`)
+	}
+
+	if (perms.read) {
+		push('read', '*', perms.read)
+	}
+	if (perms.edit) {
+		push('edit', '*', perms.edit)
+	}
+	if (perms.question !== null) {
+		push('question', '*', perms.question)
+	}
+	if (perms.bash) {
+		for (const [resource, effect] of Object.entries(perms.bash)) {
+			push('shell', resource, effect)
+		}
+	}
+	if (perms.externalDirectory) {
+		for (const [resource, effect] of Object.entries(
+			perms.externalDirectory,
+		)) {
+			push('external_directory', resource, effect)
+		}
+	}
+	if (perms.task !== null) {
+		push('subagent', '*', perms.task)
+	} else {
+		const blockLines = agentPermissionLines(agentName, permissionsFile)
+		const taskMap =
+			blockLines !== null
+				? asMap(parsePermissionBlock(blockLines).task)
+				: null
+		if (taskMap) {
+			for (const [resource, effect] of Object.entries(taskMap)) {
+				push('subagent', resource, effect)
+			}
+		}
+	}
+
+	return ['permissions:', ...rules].join('\n')
+}
+
 export function renderAgentWithCentralPermissions(
 	srcFile: string,
 	dstFile: string,
@@ -202,8 +260,13 @@ export function renderAgentWithCentralPermissions(
 	ctx: ManifestContext,
 ): void {
 	let permissionBlock: string
+	let v2PermissionBlock: string
 	try {
 		permissionBlock = renderAgentPermissionBlock(agentName, permissionsFile)
+		v2PermissionBlock = renderAgentV2PermissionBlock(
+			agentName,
+			permissionsFile,
+		)
 	} catch {
 		ctx.log(
 			`error: missing permissions in ${permissionsFile} for agent '${agentName}'`,
@@ -217,6 +280,8 @@ export function renderAgentWithCentralPermissions(
 		)
 		process.exit(1)
 	}
+
+	const combinedBlock = [permissionBlock, v2PermissionBlock].join('\n')
 
 	if (ctx.dryRun) {
 		ctx.log(`DRY-RUN: would render centralized permissions: ${dstFile}`)
@@ -242,7 +307,7 @@ export function renderAgentWithCentralPermissions(
 
 			if (!frontmatterDone) {
 				if (!inserted) {
-					inserted = insertPermissionBlock(output, permissionBlock, 0)
+					inserted = insertPermissionBlock(output, combinedBlock, 0)
 				}
 				frontmatterDone = true
 				inFrontmatter = false
@@ -266,7 +331,7 @@ export function renderAgentWithCentralPermissions(
 			skippingPermission = false
 		}
 
-		if (trimmed === 'permission:') {
+		if (trimmed === 'permission:' || trimmed === 'permissions:') {
 			skippingPermission = true
 			permissionIndent = indent
 			continue
@@ -275,8 +340,12 @@ export function renderAgentWithCentralPermissions(
 		output.push(line)
 
 		if (!inserted && trimmed.startsWith('description:')) {
-			inserted = insertPermissionBlock(output, permissionBlock, indent)
+			inserted = insertPermissionBlock(output, combinedBlock, indent)
 		}
+	}
+
+	while (output.length > 0 && output[output.length - 1] === '') {
+		output.pop()
 	}
 
 	writeFile(dstFile, output.join('\n'), ctx)

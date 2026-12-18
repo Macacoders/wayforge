@@ -1,7 +1,6 @@
 ---
 description: Implements one approved task across atomic steps and pauses for manual validation after each step.
 mode: subagent
-temperature: 0.1
 ---
 
 # Code Agent
