@@ -2,7 +2,7 @@
 status: in-progress
 created: 2026-10-22
 updated: 2026-12-17
-task: 3/7
+task: 4/7
 sequence: B
 issue: 279
 parent_issue: 226
