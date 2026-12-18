@@ -15,6 +15,14 @@ export const sourceDir = path.resolve(__dirname, '../../..')
 /** True when this host can create directory symlinks (ADR-0031 probe). */
 export const symlinks = canSymlink()
 
+/** OpenCode 2.x version used by tests via WAYFORGE_OPENCODE_VERSION. */
+export const OPENCODE_V2_VERSION = '2.6.1'
+
+/** Stub the OpenCode version gate so tests never depend on the host binary. */
+export function stubOpenCodeV2(): void {
+	vi.stubEnv('WAYFORGE_OPENCODE_VERSION', OPENCODE_V2_VERSION)
+}
+
 export function installOptions(
 	repo: string,
 	runtime: Runtime,

@@ -14,6 +14,11 @@ import {
   isManagedOpenCodeFile,
   syncManagedPathFromManifest,
 } from "../../src/lib/manifest.js";
+import {
+  RUNTIMES,
+  configFileFor,
+  isGeneratedConfigPath,
+} from "../../src/lib/layout.js";
 
 function makeCtx(dryRun = false): ManifestContext {
   return new ManifestContext(dryRun, false, false);
@@ -419,6 +424,18 @@ describe("syncManagedPathFromManifest", () => {
     const ctx = makeCtx();
     syncManagedPathFromManifest(repo, "opencode.jsonc", rootDir, ctx);
     expect(fs.readdirSync(repo).length).toBe(0);
+  });
+
+  it("skips every runtime's generated config path", () => {
+    const ctx = makeCtx();
+    for (const runtime of RUNTIMES) {
+      const configFile = configFileFor(runtime);
+      if (configFile === null) continue;
+      syncManagedPathFromManifest(repo, configFile, rootDir, ctx);
+      expect(fs.readdirSync(repo).length).toBe(0);
+    }
+    expect(isGeneratedConfigPath(configFileFor("opencode")!)).toBe(true);
+    expect(isGeneratedConfigPath("not-a-config.txt")).toBe(false);
   });
 
   it("logs warning for unknown prefix", () => {

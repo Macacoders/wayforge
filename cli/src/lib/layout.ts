@@ -117,6 +117,11 @@ export function configFileFor(runtime: Runtime): string | null {
 	return isConfigRuntime(runtime) ? RUNTIME_SHAPES[runtime].configFile : null
 }
 
+/** True when `relativePath` is a generated runtime config file. */
+export function isGeneratedConfigPath(relativePath: string): boolean {
+	return RUNTIMES.some((runtime) => configFileFor(runtime) === relativePath)
+}
+
 /** Schema URL referenced by a runtime's generated config. */
 export function schemaUrlFor(runtime: Runtime): string {
 	if (!isConfigRuntime(runtime)) {

@@ -382,18 +382,6 @@ function isLegacyLayoutContent(content: string): boolean {
 	)
 }
 
-/**
- * True when a wayforge-owned config still describes the legacy `.opencode`
- * layout (a migrated install deletes those plugins/skills), so it must be
- * regenerated instead of kept.
- */
-export function isLayoutStaleConfig(filePath: string): boolean {
-	if (!isManagedOpenCodeFile(filePath)) {
-		return false
-	}
-	return isLegacyLayoutContent(fs.readFileSync(filePath, 'utf8'))
-}
-
 /** Index just past the closing quote of the string starting at `start`. */
 function skipJsonString(content: string, start: number): number {
 	let i = start + 1
@@ -448,17 +436,14 @@ function hasExactKey(content: string, key: string): boolean {
 	return false
 }
 
-// ponytail: temporal — unwired until Plan B (#278) lands V2 config emission
 /**
  * Runtime-aware staleness check for wayforge-managed configs. Beyond the
- * legacy-layout checks shared with `isLayoutStaleConfig`, an OpenCode config
- * is stale when it lacks any native V2 key or still carries a V1 singular
- * key. Kilo configs are only judged by the shared checks for as long as
- * Kilo stays V1.
+ * legacy-layout checks (`.opencode/` references or a missing `"skills"`
+ * key), an OpenCode config is stale when it lacks any native V2 key or
+ * still carries a V1 singular key (from `RUNTIME_SHAPES`). Kilo configs
+ * are only judged by the legacy checks for as long as Kilo stays V1.
  *
- * Not wired into install yet: Plan B calls this after V2 config generation
- * lands (issue #278), so refreshing an OpenCode config does not regenerate
- * the current V1 shape and immediately judge it stale again.
+ * Wired into the install refresh loop.
  */
 export function isRuntimeConfigStale(
 	runtime: Runtime,

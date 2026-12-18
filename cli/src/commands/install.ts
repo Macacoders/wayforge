@@ -37,7 +37,7 @@ import {
 } from '../lib/claude.js'
 import {
 	syncGeneratedOpenCodeJsonc,
-	isLayoutStaleConfig,
+	isRuntimeConfigStale,
 	GenerateOptions,
 } from '../lib/config-gen.js'
 import { trackInstalledProject } from '../lib/tracking.js'
@@ -193,8 +193,10 @@ export async function doInstall(
 				// Never create a config for a runtime this repo did not install.
 				if (!selectedRuntime && !exists) continue
 				const shouldRegenerate = selectedRuntime
-					? savedForce || !exists || isLayoutStaleConfig(configPath)
-					: isLayoutStaleConfig(configPath)
+					? savedForce ||
+						!exists ||
+						isRuntimeConfigStale(runtime, configPath)
+					: isRuntimeConfigStale(runtime, configPath)
 				if (shouldRegenerate) {
 					syncGeneratedOpenCodeJsonc(
 						repo,
