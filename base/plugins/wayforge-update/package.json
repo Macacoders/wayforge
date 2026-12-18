@@ -1,5 +1,11 @@
 {
   "name": "wayforge-update",
   "type": "module",
-  "main": "index.js"
+  "main": "index.js",
+  "exports": {
+    ".": "./index.v2.js"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2"
+  }
 }
