@@ -2,7 +2,7 @@
 status: in-progress
 created: 2026-12-21
 updated: 2026-12-21
-task: 1/5
+task: 2/5
 issue: 279
 parent_issue: 226
 depends_on: 2026-10-22_171638-issue-226-opencode-v2-runtime.md
@@ -29,12 +29,12 @@ required_gates:
 
 - **D1 - `token-counter` dependency provisioning (before Task 4):** `gpt-tokenizer` is not installed by the installer into consumer repositories; OpenCode 2 local directory plugins fail to load when a dependency cannot be resolved. Recommended default for this plan: **lazy-load `gpt-tokenizer` inside `count_tokens` execution** so the plugin always loads, and return a clear remediation message when the package is missing; document that consumers who register `token-counter` must install `gpt-tokenizer` (until #273 owns plugin selection/provisioning). If turnkey `count_tokens` in a fresh repository is required, choose one alternative *before Task 4* and amend the plan: (a) vendor/bundle the `cl100k_base` tokenizer assets under `base/plugins/token-counter/` (about 1.6 MB data + small JS; changes share archive, licensing/notice, and ADR-0011/ADR-0051), or (b) make the installer provision `gpt-tokenizer@^3.4.0` (~50.6 MB unpacked; network/offline/dry-run implications). Both alternatives require `architect_review`.
 
-- **D2 - command ownership (resolved 2026-12-21):** OpenCode 2 expands markdown commands into ordinary prompt text and does not expose the command name to the prompt hook. The HTML-comment marker workaround was rejected. The approved design uses the native `ctx.command.transform` API: a new V2-only `wayforge-commands` plugin registers the installed command templates, routes `agent:` via `ctx.session.switchAgent`, submits via `ctx.session.prompt` with `metadata: { wayforge: { command, arguments } }`, and is registered by default alongside `ponytail` for OpenCode 2. OpenCode 2 stops exposing `.opencode/commands`; Kilo retains `.kilo/commands` and Claude projection is unchanged. This is an architectural change (OpenCode pointer set and default plugin registration) covered by the `architect_review` gate.
+- **D2 - command ownership (resolved 2026-12-21):** OpenCode 2 expands markdown commands into ordinary prompt text and does not expose the command name to the prompt hook. The HTML-comment marker workaround was rejected. The approved design uses the native `ctx.command.transform` API: a new V2-only `wayforge-commands` plugin registers the installed command templates, routes `agent:` via `ctx.session.switchAgent`, submits via `ctx.session.prompt` with `metadata: { wayforge: { command, arguments } }`, and is registered by default alongside `ponytail` for OpenCode 2. OpenCode 2 stops exposing `.opencode/commands`; Kilo retains `.kilo/commands` and Claude projection is unchanged. This is an architectural change (OpenCode pointer set and default plugin registration) covered by the `architect_review` gate. The first architect review (2026-12-21) confirmed the API contract and requested the Task 3 stale-config regeneration amendment now included below; re-review is required before implementation.
 
 ## Required gates
 
-- `architect_review: true` before implementation: confirm the native command ownership contract (Tasks 2-3: `wayforge-commands` plugin, prompt-admission metadata, OpenCode default plugin registration, `.opencode/commands` pointer removal and stale-pointer cleanup), the `token-counter` dependency/lazy-load contract and distribution impact (Task 4, D1), and the shared `parseMajorVersion` behavior change (Task 1; reviewed 2026-12-21 with no conflicts). The Task 2-3 contract also amends ADR-0051's pointer set (Decision 3) and default plugin registration (Decision 5).
-- `memory_update: true`: ADR-0051, `docs/ai/architecture.md`, `README.md` (default plugin registration, plugin-owned V2 commands, and manual `token-counter` dependency expectations), `docs/ai/logs/2026-12.md`, and status notes in the parent Plan B document.
+- `architect_review: true` (re-review after the 2026-12-21 amendment): confirm the native command ownership contract (Tasks 2-3: `wayforge-commands` plugin, prompt-admission metadata, OpenCode default plugin registration, `.opencode/commands` pointer removal and stale-pointer cleanup, and automatic regeneration of managed OpenCode configs missing required default plugin entries per Decision 8), the `token-counter` dependency/lazy-load contract and distribution impact (Task 4, D1), and the shared `parseMajorVersion` behavior change (Task 1; reviewed 2026-12-21 with no conflicts). The Task 2-3 contract amends ADR-0051 Decisions 3, 4, 5, and 8 and ADR-0046 Decision 3.
+- `memory_update: true`: ADR-0051, ADR-0046 (OpenCode V2 pointer amendment note), ADR-0018 (command-registration follow-up closure note), `docs/ai/architecture.md`, `README.md` (default plugin registration, plugin-owned V2 commands, and manual `token-counter` dependency expectations), `docs/ai/logs/2026-12.md`, and status notes in the parent Plan B document.
 - Human runtime revalidation is required after automated checks (owners: `human`): OpenCode 2.6.1 over a temporary repo for the version-parse output, `/ponytail <mode>` and another command through the command route, session-tracker command counts, absence of prompt-visible command markers, `.opencode/commands` pointer absence, and `token-counter` with/without `gpt-tokenizer`; Kilo Code 7.9.0 regression check for the shared command templates (`.kilo/commands`), dual frontmatter, and V1 behavior. Record host/versions/observed output in ADR-0051 and the log; do not claim unverified runtime results.
 
 ## Tasks
@@ -149,30 +149,31 @@ Expected: all targeted tests pass; command registration, template rendering, age
 - OpenCode V2 pointer categories are agents only: `pointerPathsFor('opencode')` returns `['.opencode/agents']`; `isPointerPath('.opencode/commands')` is false. Kilo's `pointerPathsFor('kilocode')` remains `['.kilo/agents', '.kilo/commands']`; Claude has none.
 - A fresh OpenCode V2 install keeps `.agents/commands/*.md` (the plugin's template source), creates the `.opencode/agents` pointer, does not create `.opencode/commands`, and generates `opencode.jsonc` with both plugin entries.
 - Refreshing an existing OpenCode V2 install that carries a managed `.opencode/commands` pointer removes that pointer and its manifest entry while leaving `.agents/commands` intact; dry-run reports the removal without mutating. Unmanaged `.opencode/commands` content is preserved.
-- Kilo migration/installs still create `.kilo/agents` and `.kilo/commands`; Claude projection is unchanged.
+- A managed OpenCode config whose top-level `plugins` array does not contain every required default entry (`./.agents/plugins/ponytail` and `./.agents/plugins/wayforge-commands`) is stale according to `isRuntimeConfigStale('opencode', ...)`; a normal refresh regenerates it alongside removing the stale pointer, so the migration does not leave an install with zero wayforge commands. `--force` remains available for broader explicit refresh but is not required for this migration. Existing `isRuntimeConfigStale` fixtures that use `"plugins": []` and expect a non-stale V2 config are updated to include the required entries or assert stale.
+- Kilo migration/installs still create `.kilo/agents` and `.kilo/commands`; Kilo config staleness and config output are unchanged; Claude projection is unchanged.
 - Plugin inventory expectations are updated: OpenCode has five entries, Kilo has four; `wayforge-commands` is V2-only (`exports["."]` + peer, no `main`), existing dual entrypoints retain `main`, and V1 entrypoints never import `@opencode/plugin`.
 
 **Step 2: Add or update validation**
 
 - Update `cli/tests/unit/layout-shapes.test.ts` for the OpenCode plugin entry and runtime-specific pointer categories (or cover categories in `pointers.test.ts`).
-- Update `cli/tests/unit/config-gen.test.ts` OpenCode default `plugins` assertions; keep the Kilo snapshot unchanged.
+- Update `cli/tests/unit/config-gen.test.ts` OpenCode default `plugins` assertions and `isRuntimeConfigStale` cases: a managed config with an empty `plugins` array or missing any required default plugin entry is stale (including an array containing only `ponytail`), a config with both required entries is not stale, and existing V2 fixtures using `"plugins": []` are updated; keep the Kilo snapshot unchanged.
 - Update `cli/tests/unit/pointers.test.ts` so OpenCode creates only the agents pointer, no commands pointer is created, and `isPointerPath` expectations match; Kilo expectations stay unchanged.
 - Update `cli/tests/unit/plugin-entries.test.ts` inventory checks for five OpenCode entries and the V2-only `wayforge-commands` package; keep V1 `main` assertions for the existing dual entrypoints.
-- Update `cli/tests/integration/install-v2.test.ts` fresh-install, migration, and mixed-runtime assertions; add a refresh test seeding a managed `.opencode/commands` pointer and asserting it is removed and untracked while `.agents/commands` remains.
+- Update `cli/tests/integration/install-v2.test.ts` fresh-install, migration, and mixed-runtime assertions; add a refresh test seeding a managed `.opencode/commands` pointer and an old managed `opencode.jsonc` (ponytail only) and asserting the pointer is removed and untracked, `.agents/commands` remains, and the config is regenerated without `--force` to include both plugin entries.
 - Update `cli/tests/integration/install-layout.test.ts` and `cli/tests/unit/migration.test.ts` OpenCode pointer assertions; retain Kilo pointer coverage. Confirm Claude projection tests remain green.
 
 **Step 3: Write minimal implementation**
 
-- In `cli/src/lib/layout.ts`, add `wayforge-commands` to `RUNTIME_SHAPES.opencode.pluginEntries` and replace the shared pointer-category assumption with a runtime-specific helper (OpenCode: `agents`; Kilo: `agents` + `commands`). Keep `pointerPathsFor`/`isPointerPath` derived from that helper.
+- In `cli/src/lib/layout.ts`, add `wayforge-commands` to `RUNTIME_SHAPES.opencode.pluginEntries`, replace the shared pointer-category assumption with a runtime-specific helper (OpenCode: `agents`; Kilo: `agents` + `commands`), and add a named constant for the retired `.opencode/commands` pointer (for example `RETIRED_OPENCODE_COMMAND_POINTER`) so `install.ts` does not hardcode the literal. Keep `pointerPathsFor`/`isPointerPath` derived from the helper.
 - In `cli/src/lib/pointers.ts`, iterate the runtime-specific pointer categories instead of the shared constant.
-- In `cli/src/lib/config-gen.ts`, extend `DEFAULT_PLUGIN_NAMES` with `wayforge-commands` (filtering keeps Kilo at ponytail only).
-- In `cli/src/commands/install.ts`, during refresh for `opencode`, handle a stale `.opencode/commands` pointer that is manifest-managed and targets `.agents/commands` before the generic manifest loop: remove it (or log the dry-run removal), skip it in the refresh loop, and exclude it from legacy cleanup/residual reporting so it is removed once and not re-tracked. Do not remove unmanaged directories/files.
+- In `cli/src/lib/config-gen.ts`, extend `DEFAULT_PLUGIN_NAMES` with `wayforge-commands` (filtering keeps Kilo at ponytail only), then extend `isRuntimeConfigStale('opencode', ...)` so a managed config whose top-level `plugins` array lacks any default OpenCode plugin entry (reusing the same default-plugin helper, not duplicating names) is stale. Do not change Kilo staleness or config output.
+- In `cli/src/commands/install.ts`, during refresh for `opencode`, handle a manifest-managed pointer at the retired constant that targets `.agents/commands` before the generic manifest loop: remove it with the junction-aware `rm()` helper (or log the dry-run removal), skip it in the refresh loop, and exclude it from legacy cleanup/residual reporting so it is removed once and not re-tracked. Do not remove unmanaged directories/files. The ordinary config refresh path then regenerates the config because the updated staleness check reports the missing default plugin entry; do not require `--force` for this migration.
 - Update the affected tests listed above; do not change V1/Kilo or Claude behavior.
 
 **Step 4: Run test to verify pass**
 
 Run: `npx vitest run cli/tests/unit/layout-shapes.test.ts cli/tests/unit/config-gen.test.ts cli/tests/unit/pointers.test.ts cli/tests/unit/plugin-entries.test.ts cli/tests/unit/migration.test.ts cli/tests/integration/install-v2.test.ts cli/tests/integration/install-layout.test.ts` and `npm run typecheck`
-Expected: all targeted tests and typecheck pass; OpenCode generates both plugin entries and no `.opencode/commands` pointer; Kilo and Claude expectations are unchanged.
+Expected: all targeted tests and typecheck pass; OpenCode generates both plugin entries, refresh regenerates a stale managed config without `--force`, and no `.opencode/commands` pointer remains; Kilo and Claude expectations are unchanged.
 
 **Step 5: Commit**
 
@@ -227,6 +228,8 @@ Expected: setup/tool registration tests pass; missing-dependency and success exe
 
 **Files:**
 - Modify: `docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md`
+- Modify: `docs/ai/decisions/ADR-0046-generic-agents-artifact-directory.md` (dated OpenCode V2 pointer amendment note; keep historical decisions intact)
+- Modify: `docs/ai/decisions/ADR-0018-ts-plugin-migration-analysis.md` (closure note for follow-up #6: OpenCode command registration reassessment)
 - Modify: `docs/ai/architecture.md`
 - Modify: `README.md`
 - Modify: `docs/ai/logs/2026-12.md`
@@ -236,8 +239,9 @@ Expected: setup/tool registration tests pass; missing-dependency and success exe
 
 **Step 1: Establish expected behaviour**
 
-- ADR-0051 records the real OpenCode version output format and the parser contract/residual risk from Task 1 (optional single command token; bare/v-prefixed unchanged; garbage `undefined`; `<word> <digits>` can now parse and multi-word prefixes stay unparsable), the native V2 command ownership contract (`wayforge-commands` plugin, `ctx.command.transform`, supported template fields `description`/`agent`/`$ARGUMENTS`, prompt metadata `{ wayforge: { command, arguments } }`, ponytail/session-tracker metadata consumption with raw `/name` fallback, no HTML markers), the OpenCode V2 pointer change (`.opencode/agents` only; stale managed `.opencode/commands` cleanup; `.agents/commands` remains the shared template source) and default plugin registration change (ponytail + wayforge-commands for OpenCode V2; Kilo unchanged), the `token-counter` lazy dependency contract / chosen D1 outcome, and the updated validation status.
-- `docs/ai/architecture.md` and `README.md` accurately describe plugin-owned V2 commands, the OpenCode/Kilo pointer difference, default plugin registration, version parsing, and the `token-counter` dependency requirement/limitations.
+- ADR-0051 records the real OpenCode version output format and the parser contract/residual risk from Task 1 (optional single command token; bare/v-prefixed unchanged; garbage `undefined`; `<word> <digits>` can now parse and multi-word prefixes stay unparsable), the native V2 command ownership contract (`wayforge-commands` plugin, `ctx.command.transform`, supported template fields `description`/`agent`/`$ARGUMENTS`, prompt metadata `{ wayforge: { command, arguments } }`, ponytail/session-tracker metadata consumption with raw `/name` fallback, no HTML markers), the OpenCode V2 pointer change (`.opencode/agents` only; stale managed `.opencode/commands` cleanup; `.agents/commands` remains the shared template source), the staleness amendment (managed OpenCode configs missing required default plugin entries are stale; plain refresh regenerates them; `--force` remains broader), the default plugin registration change (ponytail + wayforge-commands for OpenCode V2; Kilo unchanged), the V2-only plugin exception and `wayforge.commands` stable id in Decision 4 (no `main`), the prompt hook's documented non-exactly-once residual, the `token-counter` lazy dependency contract / chosen D1 outcome, and the updated validation status. Its supersession/amendment line covers ADR-0046 Decision 3 for `--runtime opencode`.
+- ADR-0046 Decision 3 carries a dated amendment note for the OpenCode V2 agents-only pointer set; ADR-0018 records that its command-registration follow-up #6 was reassessed and executed through the V2 command plugin. Historical decisions stay intact.
+- `docs/ai/architecture.md` and `README.md` accurately describe plugin-owned V2 commands, the OpenCode/Kilo pointer difference (including the command-delivery matrix rows that currently say "through the pointer" for OpenCode), default plugin registration, version parsing, and the `token-counter` dependency requirement/limitations.
 - `docs/ai/logs/2026-12.md` contains a concise entry with host, versions (OpenCode 2.6.1, Kilo 7.9.0), temporary-repo validation evidence, fixes, and remaining human validations; no unverified runtime claim is recorded.
 - The parent Plan B document links this fix plan and reflects that the four validation findings are addressed; its `status` remains `in-progress` until the human runtime revalidation and maintainer closure steps are complete.
 
@@ -246,15 +250,16 @@ Expected: setup/tool registration tests pass; missing-dependency and success exe
 - Re-run the targeted suites from Tasks 1-4 and then `make check` on a clean working tree.
 - Human runtime revalidation procedure (owner: `human`):
   1. With OpenCode 2.6.1 on `PATH`, run `install --repo <temp> --providers openai-compatible --model openai-compatible/kimi-k2.5 --runtime opencode --no-track --skip-node-check`; expect no `could not determine the OpenCode version` warning, `opencode.jsonc` plugins containing both `./.agents/plugins/ponytail` and `./.agents/plugins/wayforge-commands`, `.opencode/agents` pointing at `.agents/agents`, no `.opencode/commands`, and `.agents/commands` present.
-  2. Start the OpenCode server in that repo and invoke `/ponytail lite` through the command route; with `ponytail` and `session-tracker` registered, verify `token_summary` reports the `ponytail` command count, a subsequent model request contains the lite instructions, and the prompt contains no HTML comment command marker. Invoke one other command (for example `/plan`) and confirm its `agent:` routing and `$ARGUMENTS` rendering; confirm a refresh of an existing install removes a managed `.opencode/commands` pointer.
+  2. Start the OpenCode server in that repo and invoke `/ponytail lite` through the command route; with `ponytail` and `session-tracker` registered, verify `token_summary` reports the `ponytail` command count, a subsequent model request contains the lite instructions, and the prompt contains no HTML comment command marker. Invoke one other command (for example `/plan`) and confirm its `agent:` routing and `$ARGUMENTS` rendering. On an existing V2 install with a managed `.opencode/commands` pointer and an old ponytail-only `opencode.jsonc`, run a plain refresh (no `--force`) and confirm the pointer is removed, `.agents/commands` remains, and the config is regenerated with both `wayforge-commands` and `ponytail` plugin entries.
   3. Register `token-counter` without `gpt-tokenizer`: expect the plugin active and `count_tokens` returning the remediation message; install `gpt-tokenizer` in repo `node_modules` and expect the token table.
   4. On Kilo Code 7.9.0, confirm V1 agents/skills/commands still load through `.kilo/commands`, the shared command templates are unchanged (no markers), and `permissions:` frontmatter handling still works.
 - Record exact host/version/output in ADR-0051 and the log only after the human validation runs.
 
 **Step 3: Write minimal documentation**
 
-- Update ADR-0051 decisions/validation with the new contracts and cross-reference this plan; amend Decisions 3 and 5 for the OpenCode V2 pointer set and default plugin registration, and record the Task 1 parser contract/residual risk.
-- Update `docs/ai/architecture.md` around V2 plugin hooks, plugin-owned commands/templates, runtime pointer categories, version detection, and token-counter dependency notes.
+- Update ADR-0051 decisions/validation with the new contracts and cross-reference this plan; amend Decisions 3, 4, 5, and 8 for the OpenCode V2 pointer set, V2-only plugin exception/`wayforge.commands` id, default plugin registration, stale plugin-entry detection, and the prompt-hook non-exactly-once residual; update its supersession/amendment line to cover ADR-0046 Decision 3 and record the Task 1 parser contract/residual risk.
+- Add a dated OpenCode V2 pointer amendment note to ADR-0046 Decision 3 (preserving the historical decision text) and a closure note to ADR-0018 follow-up #6.
+- Update `docs/ai/architecture.md` around V2 plugin hooks, plugin-owned commands/templates, runtime pointer categories (including the `.opencode/commands`/matrix rows that change), version detection, and token-counter dependency notes.
 - Update `README.md` for default plugin registration, plugin-owned OpenCode V2 commands, pointer differences, and the `token-counter` dependency expectation/lazy-load message.
 - Add the concise monthly log entry and cross-reference in the parent plan.
 
@@ -265,7 +270,7 @@ Expected: typecheck, ESLint, Prettier, plugin syntax checks, and duplication che
 
 **Step 5: Commit**
 
-`git add docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md docs/ai/architecture.md README.md docs/ai/logs/2026-12.md docs/ai/plans/2026-10-22_171638-issue-226-opencode-v2-runtime.md`
+`git add docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md docs/ai/decisions/ADR-0046-generic-agents-artifact-directory.md docs/ai/decisions/ADR-0018-ts-plugin-migration-analysis.md docs/ai/architecture.md README.md docs/ai/logs/2026-12.md docs/ai/plans/2026-10-22_171638-issue-226-opencode-v2-runtime.md`
 `git commit -m "docs(memory): record OpenCode v2 validation fixes (Issue #279)"`
 
 ## Out of scope
@@ -284,6 +289,8 @@ Expected: typecheck, ESLint, Prettier, plugin syntax checks, and duplication che
 - **Required command plugin:** OpenCode V2 commands now depend on `wayforge-commands` being registered. It is added to the default OpenCode plugin list; #273 plugin selection must keep it mandatory or move command ownership. Removing it otherwise drops all `/plan`, `/init`, `/ponytail`, and other wayforge commands.
 - **Command template feature parity:** the plugin supports the current `description`, `agent`, and `$ARGUMENTS` subset; future OpenCode markdown features or new command templates must stay within that subset or extend the plugin. The `base/commands/*.md` invariant test is the guard.
 - **Pointer migration and user commands:** existing V2 installs carry a managed `.opencode/commands` pointer; refresh must remove it or markdown commands override plugin commands. Unmanaged user `.opencode/commands` content is preserved, but user commands with the same names can shadow plugin commands; document this limitation.
+- **Managed config regeneration scope:** treating a managed `opencode.jsonc` that lacks a required default plugin entry as stale regenerates it on plain refresh even if a user edited that entry out. This follows installer ownership of managed configs (ADR-0009/ADR-0051) but must be recorded in ADR-0051 Decision 8.
+- **Prompt hook non-exactly-once:** OpenCode documents that concurrent prompt submissions can run prompt hooks more than once. Session-tracker counting via prompt metadata inherits a rare double-count race (pre-existing with the leading `/name` path); record it as an ADR-0051 residual rather than adding a new mechanism now.
 - **Dependency ambiguity:** lazy-loading fixes plugin load failures but leaves `count_tokens` unavailable until `gpt-tokenizer` is installed; confirm D1 explicitly. #273 should own installing or documenting plugin dependencies when selection lands.
 - **Shared parser impact/residual risk:** extending `parseMajorVersion` affects the Node prerequisite parser as well as OpenCode; run `prereq.test.ts` and verify real `node --version`/`opencode --version` formats. The accepted regex also parses a message of the form `<word> <digits>` as a major and leaves multi-word prefixes unparsable; record this residual risk in ADR-0051.
 - **Human validation remains required:** mock/temporary validation cannot substitute for the ADR-0051 runtime protocol; keep the parent plan in-progress and compatibility rows pending until recorded.

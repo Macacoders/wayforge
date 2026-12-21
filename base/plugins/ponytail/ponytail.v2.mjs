@@ -7,9 +7,11 @@ const MODE_RE = /^\/ponytail\s+(lite|full|ultra|off)\b/;
 
 // Hook event shapes per OpenCode 2.x plugin docs:
 // - "context" event exposes a mutable `system: SystemPart[]` array.
-// - "prompt" event exposes the prompt text at `event.prompt.text`.
-// Note: /ponytail command handling via the prompt hook is still to be
-// confirmed in the Task 6 human smoke test.
+// - "prompt" event exposes the prompt text at `event.prompt.text` and, for
+//   commands registered by the wayforge-commands plugin, prompt-admission
+//   metadata at `event.metadata.wayforge.{command,arguments}`.
+// Mode selection prefers the metadata contract (wayforge-commands V2) and
+// falls back to a raw leading `/ponytail <mode>` in the prompt text.
 export default Plugin.define({
   id: "wayforge.ponytail",
   async setup(ctx) {
@@ -48,6 +50,22 @@ export default Plugin.define({
 
         await session.hook("prompt", async (event) => {
           try {
+            // Metadata path: commands submitted by wayforge-commands carry
+            // { wayforge: { command, arguments } } on the prompt admission.
+            const wayforge = event && event.metadata && event.metadata.wayforge;
+            if (wayforge && wayforge.command === "ponytail") {
+              const args =
+                typeof wayforge.arguments === "string"
+                  ? wayforge.arguments
+                  : "";
+              const metaMatch = /^(lite|full|ultra|off)\b/.exec(args.trim());
+              if (metaMatch && isValidMode(metaMatch[1])) {
+                setMode(metaMatch[1]);
+              }
+              return;
+            }
+
+            // Raw fallback: a leading /ponytail <mode> in the prompt text.
             const text =
               (event && event.prompt && event.prompt.text) ||
               (event && event.text) ||

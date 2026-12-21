@@ -182,9 +182,11 @@ function renderSummary(sessionID, session) {
 // Hook mapping per OpenCode 2.x plugin docs:
 // - "chat.params" -> session "context" hook (readonly agent + sessionID).
 // - "tool.execute.after" -> tool "execute.after" hook (tool name at event.tool).
-// - "command.execute.before" -> session "prompt" hook. Limitation: the V2
-//   prompt hook has no dedicated command field, so commands are detected by a
-//   leading `/name` in the prompt text.
+// - "command.execute.before" -> session "prompt" hook. Commands submitted by
+//   the wayforge-commands V2 plugin carry prompt-admission metadata at
+//   `event.metadata.wayforge.command`; other commands are detected by a
+//   leading `/name` in the prompt text (fallback only, so a prompt with both
+//   metadata and a leading /name is counted once).
 // - "event" -> ctx.event.subscribe; token usage comes from the
 //   "session.step.ended" event (fires once per model request with cumulative
 //   per-request tokens and cost).
@@ -228,8 +230,20 @@ export default Plugin.define({
       }
     });
 
-    // Count command invocations (detected via leading /name in the prompt).
+    // Count command invocations. Prefer prompt-admission metadata from the
+    // wayforge-commands V2 plugin ({ wayforge: { command } }); fall back to a
+    // leading /name in the prompt text only when metadata is absent, so a
+    // prompt carrying both is counted once.
     await ctx.session.hook("prompt", async (event) => {
+      const wayforgeCommand = event?.metadata?.wayforge?.command;
+      if (event?.sessionID && wayforgeCommand) {
+        const session = getSession(event.sessionID);
+        session.commands.set(
+          wayforgeCommand,
+          (session.commands.get(wayforgeCommand) || 0) + 1,
+        );
+        return;
+      }
       const text = event?.prompt?.text || "";
       const match = /^\/([^\s/]+)/.exec(text);
       if (event?.sessionID && match) {
