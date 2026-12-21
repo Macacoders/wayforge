@@ -208,8 +208,9 @@ export function ensureRuntimePointers(
 		residuals.push(pointerRoot)
 	}
 
-	for (const category of
-		residuals.length === 0 ? pointerCategoriesFor(runtime) : []) {
+	for (const category of residuals.length === 0
+		? pointerCategoriesFor(runtime)
+		: []) {
 		const link = path.join(repo, pointerRoot, category)
 		const managedRel = posixPath(path.relative(repo, link))
 		const relativeTarget = posixPath(

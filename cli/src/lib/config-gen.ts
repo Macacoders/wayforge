@@ -443,10 +443,7 @@ function hasExactKey(content: string, key: string): boolean {
  * `hasExactKey`: string contents and `//` comments are skipped, and only
  * depth-2 strings (direct array elements) are collected.
  */
-function topLevelArrayValues(
-	content: string,
-	key: string,
-): string[] | null {
+function topLevelArrayValues(content: string, key: string): string[] | null {
 	let depth = 0
 	let i = 0
 	while (i < content.length) {
@@ -554,10 +551,7 @@ export function isRuntimeConfigStale(
 		content,
 		RUNTIME_SHAPES.opencode.keys.plugins,
 	)
-	return (
-		!plugins ||
-		requiredPlugins.some((entry) => !plugins.includes(entry))
-	)
+	return !plugins || requiredPlugins.some((entry) => !plugins.includes(entry))
 }
 
 export function syncGeneratedOpenCodeJsonc(
