@@ -1,9 +1,14 @@
 import { Plugin } from "@opencode/plugin";
-import { getMode, setMode, isValidMode } from "./ponytail-config.js";
+import { getMode, setMode } from "./ponytail-config.js";
 import { buildInstructions } from "./ponytail-instructions.js";
 
 const HEADING = "Ponytail Reuse-First Discipline";
-const MODE_RE = /^\/ponytail\s+(lite|full|ultra|off)\b/;
+const MODE_RE = /^(lite|full|ultra|off)\b/;
+
+function applyMode(text) {
+  const match = MODE_RE.exec(text.trim());
+  if (match) setMode(match[1]);
+}
 
 // Hook event shapes per OpenCode 2.x plugin docs:
 // - "context" event exposes a mutable `system: SystemPart[]` array.
@@ -54,14 +59,11 @@ export default Plugin.define({
             // { wayforge: { command, arguments } } on the prompt admission.
             const wayforge = event && event.metadata && event.metadata.wayforge;
             if (wayforge && wayforge.command === "ponytail") {
-              const args =
+              applyMode(
                 typeof wayforge.arguments === "string"
                   ? wayforge.arguments
-                  : "";
-              const metaMatch = /^(lite|full|ultra|off)\b/.exec(args.trim());
-              if (metaMatch && isValidMode(metaMatch[1])) {
-                setMode(metaMatch[1]);
-              }
+                  : "",
+              );
               return;
             }
 
@@ -70,10 +72,8 @@ export default Plugin.define({
               (event && event.prompt && event.prompt.text) ||
               (event && event.text) ||
               "";
-            const match = text.match(MODE_RE);
-            if (match && isValidMode(match[1])) {
-              setMode(match[1]);
-            }
+            const fallback = /^\/ponytail\s+(.*)$/.exec(text);
+            if (fallback) applyMode(fallback[1]);
           } catch {
             // ignore prompt hook errors
           }

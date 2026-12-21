@@ -6,11 +6,6 @@ import path from 'node:path'
 
 import { pluginEntriesFor } from '../../src/lib/layout.js'
 
-const PONYTAIL_DIR = path.resolve(
-	import.meta.dirname,
-	'../../../base/plugins/ponytail',
-)
-
 vi.mock('@opencode/plugin', () => ({
 	Plugin: { define: (definition: unknown) => definition },
 }))
@@ -63,46 +58,6 @@ function makeContext() {
 	}
 	return { ctx, hooks }
 }
-
-describe('ponytail plugin entries', () => {
-	it('opencode descriptor entry is a directory under base/plugins/ponytail', () => {
-		const entries = pluginEntriesFor('opencode')
-		const entry = entries.find((e) => e.endsWith('/ponytail'))
-		expect(entry).toBe('./.agents/plugins/ponytail')
-		expect(existsSync(PONYTAIL_DIR)).toBe(true)
-		expect(existsSync(path.join(PONYTAIL_DIR, 'ponytail.mjs'))).toBe(true)
-	})
-
-	it('package.json keeps main and adds exports["."] pointing at an existing V2 file', async () => {
-		const pkg = JSON.parse(
-			await readFile(path.join(PONYTAIL_DIR, 'package.json'), 'utf8'),
-		)
-		expect(pkg.main).toBe('ponytail.mjs')
-		expect(pkg.exports['.']).toBe('./ponytail.v2.mjs')
-		expect(pkg.peerDependencies['@opencode-ai/plugin']).toBe('>=1.15.0')
-		expect(pkg.peerDependencies['@opencode/plugin']).toBe('>=2')
-		expect(existsSync(path.join(PONYTAIL_DIR, 'ponytail.v2.mjs'))).toBe(
-			true,
-		)
-	})
-
-	it('V2 file contains Plugin.define and a stable id', async () => {
-		const source = await readFile(
-			path.join(PONYTAIL_DIR, 'ponytail.v2.mjs'),
-			'utf8',
-		)
-		expect(source).toContain('Plugin.define')
-		expect(source).toContain('id: "wayforge.ponytail"')
-	})
-
-	it('V1 entrypoint does not import @opencode/plugin', async () => {
-		const source = await readFile(
-			path.join(PONYTAIL_DIR, 'ponytail.mjs'),
-			'utf8',
-		)
-		expect(source).not.toContain('@opencode/plugin')
-	})
-})
 
 describe('ponytail V2 setup with mock context', () => {
 	beforeEach(() => {
@@ -165,50 +120,6 @@ const TOKEN_COUNTER_DIR = path.resolve(
 	'../../../base/plugins/token-counter',
 )
 
-describe('token-counter plugin entries', () => {
-	it('opencode descriptor entry is a directory under base/plugins/token-counter', () => {
-		const entries = pluginEntriesFor('opencode')
-		const entry = entries.find((e) => e.endsWith('/token-counter'))
-		expect(entry).toBe('./.agents/plugins/token-counter')
-		expect(existsSync(TOKEN_COUNTER_DIR)).toBe(true)
-		expect(existsSync(path.join(TOKEN_COUNTER_DIR, 'index.js'))).toBe(true)
-	})
-
-	it('package.json keeps main, adds exports["."], and declares both SDK peers', async () => {
-		const pkg = JSON.parse(
-			await readFile(
-				path.join(TOKEN_COUNTER_DIR, 'package.json'),
-				'utf8',
-			),
-		)
-		expect(pkg.main).toBe('index.js')
-		expect(pkg.exports['.']).toBe('./index.v2.js')
-		expect(pkg.peerDependencies['@opencode-ai/plugin']).toBe('>=1.15.0')
-		expect(pkg.peerDependencies['@opencode/plugin']).toBe('>=2')
-		expect(pkg.dependencies['gpt-tokenizer']).toBe('^3.4.0')
-		expect(existsSync(path.join(TOKEN_COUNTER_DIR, 'index.v2.js'))).toBe(
-			true,
-		)
-	})
-
-	it('V2 file contains Plugin.define and a stable id', async () => {
-		const source = await readFile(
-			path.join(TOKEN_COUNTER_DIR, 'index.v2.js'),
-			'utf8',
-		)
-		expect(source).toContain('Plugin.define')
-		expect(source).toContain('id: "wayforge.token-counter"')
-	})
-
-	it('V1 entrypoint does not import @opencode/plugin', async () => {
-		const source = await readFile(
-			path.join(TOKEN_COUNTER_DIR, 'index.js'),
-			'utf8',
-		)
-		expect(source).not.toContain('@opencode/plugin')
-	})
-})
-
 describe('token-counter V2 setup with mock context', () => {
 	function makeToolContext(directory: string) {
 		const added: Array<Record<string, unknown>> = []
@@ -241,10 +152,6 @@ describe('token-counter V2 setup with mock context', () => {
 			type: 'array',
 			items: { type: 'string' },
 		})
-		expect(props.encoding).toMatchObject({
-			type: 'string',
-			default: 'cl100k_base',
-		})
 	})
 
 	it('execute counts tokens using the captured directory', async () => {
@@ -259,11 +166,6 @@ describe('token-counter V2 setup with mock context', () => {
 		expect(result.content).toContain('Encoding: cl100k_base')
 	})
 })
-
-const SESSION_TRACKER_DIR = path.resolve(
-	import.meta.dirname,
-	'../../../base/plugins/session-tracker',
-)
 
 interface TrackerRegistry {
 	context?: (event: unknown) => Promise<unknown>
@@ -325,51 +227,6 @@ function makeTrackerContext(events: Array<unknown> = []) {
 	}
 	return { ctx, hooks, added, subscriptions }
 }
-
-describe('session-tracker plugin entries', () => {
-	it('opencode descriptor entry is a directory under base/plugins/session-tracker', () => {
-		const entries = pluginEntriesFor('opencode')
-		const entry = entries.find((e) => e.endsWith('/session-tracker'))
-		expect(entry).toBe('./.agents/plugins/session-tracker')
-		expect(existsSync(SESSION_TRACKER_DIR)).toBe(true)
-		expect(existsSync(path.join(SESSION_TRACKER_DIR, 'index.js'))).toBe(
-			true,
-		)
-	})
-
-	it('package.json keeps main, adds exports["."], and declares both SDK peers', async () => {
-		const pkg = JSON.parse(
-			await readFile(
-				path.join(SESSION_TRACKER_DIR, 'package.json'),
-				'utf8',
-			),
-		)
-		expect(pkg.main).toBe('index.js')
-		expect(pkg.exports['.']).toBe('./index.v2.js')
-		expect(pkg.peerDependencies['@opencode-ai/plugin']).toBe('>=1.15.0')
-		expect(pkg.peerDependencies['@opencode/plugin']).toBe('>=2')
-		expect(existsSync(path.join(SESSION_TRACKER_DIR, 'index.v2.js'))).toBe(
-			true,
-		)
-	})
-
-	it('V2 file contains Plugin.define and a stable id', async () => {
-		const source = await readFile(
-			path.join(SESSION_TRACKER_DIR, 'index.v2.js'),
-			'utf8',
-		)
-		expect(source).toContain('Plugin.define')
-		expect(source).toContain('id: "wayforge.session-tracker"')
-	})
-
-	it('V1 entrypoint does not import @opencode/plugin', async () => {
-		const source = await readFile(
-			path.join(SESSION_TRACKER_DIR, 'index.js'),
-			'utf8',
-		)
-		expect(source).not.toContain('@opencode/plugin')
-	})
-})
 
 describe('session-tracker V2 setup with mock context', () => {
 	it('registers the token_summary tool with JSON schema and codemode off', async () => {
@@ -449,58 +306,6 @@ describe('session-tracker V2 setup with mock context', () => {
 	})
 })
 
-const WAYFORGE_UPDATE_DIR = path.resolve(
-	import.meta.dirname,
-	'../../../base/plugins/wayforge-update',
-)
-
-describe('wayforge-update plugin entries', () => {
-	it('opencode descriptor entry is a directory under base/plugins/wayforge-update', () => {
-		const entries = pluginEntriesFor('opencode')
-		const entry = entries.find((e) => e.endsWith('/wayforge-update'))
-		expect(entry).toBe('./.agents/plugins/wayforge-update')
-		expect(existsSync(WAYFORGE_UPDATE_DIR)).toBe(true)
-		expect(existsSync(path.join(WAYFORGE_UPDATE_DIR, 'index.js'))).toBe(
-			true,
-		)
-	})
-
-	it('package.json keeps main, adds exports["."], and declares the V2 peer', async () => {
-		const pkg = JSON.parse(
-			await readFile(
-				path.join(WAYFORGE_UPDATE_DIR, 'package.json'),
-				'utf8',
-			),
-		)
-		expect(pkg.main).toBe('index.js')
-		expect(pkg.exports['.']).toBe('./index.v2.js')
-		expect(pkg.peerDependencies['@opencode/plugin']).toBe('>=2')
-		expect(pkg.peerDependencies['@opencode-ai/plugin']).toBeUndefined()
-		expect(existsSync(path.join(WAYFORGE_UPDATE_DIR, 'index.v2.js'))).toBe(
-			true,
-		)
-	})
-
-	it('V2 file contains Plugin.define and a stable id', async () => {
-		const source = await readFile(
-			path.join(WAYFORGE_UPDATE_DIR, 'index.v2.js'),
-			'utf8',
-		)
-		expect(source).toContain('Plugin.define')
-		expect(source).toContain('id: "wayforge.update"')
-	})
-
-	it('V1 entrypoints do not import @opencode/plugin', async () => {
-		for (const file of ['index.js', 'kilo.js', 'core.js']) {
-			const source = await readFile(
-				path.join(WAYFORGE_UPDATE_DIR, file),
-				'utf8',
-			)
-			expect(source).not.toContain('@opencode/plugin')
-		}
-	})
-})
-
 describe('wayforge-update V2 setup with mock context', () => {
 	function makeUpdateContext(events: Array<unknown> = []) {
 		const subscriptions: Array<{ signal?: AbortSignal }> = []
@@ -548,14 +353,56 @@ describe('shipped plugin inventory', () => {
 		'../../../base/plugins',
 	)
 	const PLUGINS = [
-		'ponytail',
-		'wayforge-commands',
-		'session-tracker',
-		'token-counter',
-		'wayforge-update',
+		{
+			name: 'ponytail',
+			main: 'ponytail.mjs',
+			v2File: './ponytail.v2.mjs',
+			id: 'wayforge.ponytail',
+			peers: {
+				'@opencode-ai/plugin': '>=1.15.0',
+				'@opencode/plugin': '>=2',
+			},
+			deps: {},
+		},
+		{
+			name: 'wayforge-commands',
+			main: null,
+			v2File: './index.v2.js',
+			id: 'wayforge.commands',
+			peers: { '@opencode/plugin': '>=2' },
+			deps: {},
+		},
+		{
+			name: 'session-tracker',
+			main: 'index.js',
+			v2File: './index.v2.js',
+			id: 'wayforge.session-tracker',
+			peers: {
+				'@opencode-ai/plugin': '>=1.15.0',
+				'@opencode/plugin': '>=2',
+			},
+			deps: {},
+		},
+		{
+			name: 'token-counter',
+			main: 'index.js',
+			v2File: './index.v2.js',
+			id: 'wayforge.token-counter',
+			peers: {
+				'@opencode-ai/plugin': '>=1.15.0',
+				'@opencode/plugin': '>=2',
+			},
+			deps: { 'gpt-tokenizer': '^3.4.0' },
+		},
+		{
+			name: 'wayforge-update',
+			main: 'index.js',
+			v2File: './index.v2.js',
+			id: 'wayforge.update',
+			peers: { '@opencode/plugin': '>=2' },
+			deps: {},
+		},
 	]
-	// V2-only packages may omit `main`; dual-entrypoint packages keep it.
-	const MAIN_LESS = new Set(['wayforge-commands'])
 
 	it('descriptor retains five opencode and four kilocode entries', () => {
 		expect(pluginEntriesFor('opencode')).toHaveLength(5)
@@ -563,7 +410,7 @@ describe('shipped plugin inventory', () => {
 	})
 
 	it('every opencode entry is a plugin directory with a wired V2 entrypoint', async () => {
-		for (const name of PLUGINS) {
+		for (const { name, main, v2File, id, peers, deps } of PLUGINS) {
 			const dir = path.join(BASE_PLUGINS, name)
 			const entry = pluginEntriesFor('opencode').find((e) =>
 				e.endsWith(`/${name}`),
@@ -574,18 +421,19 @@ describe('shipped plugin inventory', () => {
 			const pkg = JSON.parse(
 				await readFile(path.join(dir, 'package.json'), 'utf8'),
 			)
-			if (!MAIN_LESS.has(name)) {
-				expect(pkg.main, name).toBeTruthy()
+			expect(pkg.main, name).toBe(main ?? undefined)
+			if (main) {
+				expect(existsSync(path.join(dir, main)), name).toBe(true)
 			}
+			expect(pkg.exports?.['.'], name).toBe(v2File)
+			expect(pkg.peerDependencies, name).toEqual(peers)
+			expect(pkg.dependencies ?? {}, name).toEqual(deps)
 
-			const v2File = pkg.exports?.['.']
-			expect(v2File, name).toBeTruthy()
 			const v2Path = path.join(dir, v2File)
 			expect(existsSync(v2Path), name).toBe(true)
-
 			const source = await readFile(v2Path, 'utf8')
-			expect(source).toContain('Plugin.define')
-			expect(source).toMatch(/id:\s*"wayforge\./)
+			expect(source, name).toContain('Plugin.define')
+			expect(source, name).toContain(`id: "${id}"`)
 		}
 	})
 
@@ -611,35 +459,6 @@ describe('shipped plugin inventory', () => {
 			const source = await readFile(path.join(BASE_PLUGINS, file), 'utf8')
 			expect(source).not.toContain('@opencode/plugin')
 		}
-	})
-})
-
-const WAYFORGE_COMMANDS_DIR = path.resolve(
-	import.meta.dirname,
-	'../../../base/plugins/wayforge-commands',
-)
-
-describe('wayforge-commands plugin entries', () => {
-	it('package.json is V2-only: exports["."] at an existing file, V2 peer, no main', async () => {
-		const pkg = JSON.parse(
-			await readFile(path.join(WAYFORGE_COMMANDS_DIR, 'package.json'), 'utf8'),
-		)
-		expect(pkg.main).toBeUndefined()
-		expect(pkg.exports['.']).toBe('./index.v2.js')
-		expect(pkg.peerDependencies['@opencode/plugin']).toBe('>=2')
-		expect(pkg.peerDependencies['@opencode-ai/plugin']).toBeUndefined()
-		expect(existsSync(path.join(WAYFORGE_COMMANDS_DIR, 'index.v2.js'))).toBe(
-			true,
-		)
-	})
-
-	it('V2 file contains Plugin.define and a stable id', async () => {
-		const source = await readFile(
-			path.join(WAYFORGE_COMMANDS_DIR, 'index.v2.js'),
-			'utf8',
-		)
-		expect(source).toContain('Plugin.define')
-		expect(source).toContain('id: "wayforge.commands"')
 	})
 })
 

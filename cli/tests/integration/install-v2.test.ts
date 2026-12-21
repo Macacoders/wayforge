@@ -53,6 +53,34 @@ function snapshotFiles(root: string): Record<string, string> {
 	return snapshot
 }
 
+function seedRetiredCommandsPointer(repo: string): void {
+	fs.mkdirpSync(path.join(repo, '.opencode'))
+	fs.symlinkSync(
+		path.join('..', '.agents', 'commands'),
+		path.join(repo, '.opencode', 'commands'),
+		'dir',
+	)
+	fs.appendFileSync(
+		path.join(repo, '.wayforge-managed'),
+		'- .opencode/commands\n',
+	)
+	fs.writeFileSync(
+		path.join(repo, 'opencode.jsonc'),
+		[
+			MANAGED_OPENCODE_HEADER,
+			JSON.stringify(
+				{
+					$schema: 'https://opencode.ai/config.json',
+					plugins: ['./.agents/plugins/ponytail'],
+				},
+				null,
+				2,
+			),
+			'',
+		].join('\n'),
+	)
+}
+
 describe('install v2 runtime integration', () => {
 	let tmpDir: string
 	let repo: string
@@ -347,30 +375,8 @@ describe('install v2 runtime integration', () => {
 		'removes a retired commands pointer and refreshes a stale managed config without force',
 		async () => {
 			await doInstall(installOptions(repo, 'opencode'))
-			fs.mkdirpSync(path.join(repo, '.opencode'))
-			fs.symlinkSync(
-				path.join('..', '.agents', 'commands'),
-				path.join(repo, '.opencode', 'commands'),
-				'dir',
-			)
-			const manifestPath = path.join(repo, '.wayforge-managed')
-			fs.appendFileSync(manifestPath, '- .opencode/commands\n')
+			seedRetiredCommandsPointer(repo)
 			expect(readManagedManifest(repo)).toContain('.opencode/commands')
-			fs.writeFileSync(
-				path.join(repo, 'opencode.jsonc'),
-				[
-					MANAGED_OPENCODE_HEADER,
-					JSON.stringify(
-						{
-							$schema: 'https://opencode.ai/config.json',
-							plugins: ['./.agents/plugins/ponytail'],
-						},
-						null,
-						2,
-					),
-					'',
-				].join('\n'),
-			)
 			const logs = captureLogs()
 
 			await doInstall(installOptions(repo, 'opencode'))
@@ -401,29 +407,7 @@ describe('install v2 runtime integration', () => {
 		'leaves a retired commands pointer untouched in a dry-run refresh',
 		async () => {
 			await doInstall(installOptions(repo, 'opencode'))
-			fs.mkdirpSync(path.join(repo, '.opencode'))
-			fs.symlinkSync(
-				path.join('..', '.agents', 'commands'),
-				path.join(repo, '.opencode', 'commands'),
-				'dir',
-			)
-			const manifestPath = path.join(repo, '.wayforge-managed')
-			fs.appendFileSync(manifestPath, '- .opencode/commands\n')
-			fs.writeFileSync(
-				path.join(repo, 'opencode.jsonc'),
-				[
-					MANAGED_OPENCODE_HEADER,
-					JSON.stringify(
-						{
-							$schema: 'https://opencode.ai/config.json',
-							plugins: ['./.agents/plugins/ponytail'],
-						},
-						null,
-						2,
-					),
-					'',
-				].join('\n'),
-			)
+			seedRetiredCommandsPointer(repo)
 			const configBefore = fs.readFileSync(
 				path.join(repo, 'opencode.jsonc'),
 				'utf8',

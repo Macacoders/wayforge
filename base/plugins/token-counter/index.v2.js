@@ -71,14 +71,14 @@ function collectFiles(patterns) {
   return [...files].sort();
 }
 
-function formatResults(results, total, fileCount, encoding) {
-  if (results.length === 0) return `Encoding: ${encoding}`;
+function formatResults(results, total, fileCount) {
+  if (results.length === 0) return "Encoding: cl100k_base";
 
   const headers = ["File", "Tokens"];
   const rows = results.map(([file, count]) => [file, count.toLocaleString()]);
   rows.push([`Total (${fileCount} files):`, total.toLocaleString()]);
 
-  return renderTable(headers, rows) + "\nEncoding: " + encoding;
+  return renderTable(headers, rows) + "\nEncoding: cl100k_base";
 }
 
 export default Plugin.define({
@@ -101,18 +101,11 @@ export default Plugin.define({
               items: { type: "string" },
               description: "File globs or directory paths to scan",
             },
-            encoding: {
-              type: "string",
-              default: "cl100k_base",
-              description: "Tokenizer encoding (default: cl100k_base)",
-            },
           },
           required: ["paths"],
           additionalProperties: false,
         },
         async execute(input) {
-          const encoding = input.encoding ?? "cl100k_base";
-
           const patterns = resolvePatterns(input.paths, baseDir);
           const allFiles = collectFiles(patterns);
           const files = allFiles.filter(isSupportedFile);
@@ -129,7 +122,7 @@ export default Plugin.define({
           }
 
           return {
-            content: formatResults(results, total, results.length, encoding),
+            content: formatResults(results, total, results.length),
           };
         },
       });

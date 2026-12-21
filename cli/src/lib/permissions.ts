@@ -365,7 +365,7 @@ export function renderAgentWithCentralPermissions(
 		}
 	}
 
-	while (output.length > 0 && output[output.length - 1] === '') {
+	while (output.at(-1) === '') {
 		output.pop()
 	}
 

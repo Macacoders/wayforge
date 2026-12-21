@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin";
 import { renderTable } from "../lib/render-table.js";
+import { subscribeEvents } from "../lib/subscribe-events.js";
 
 // OpenCode 2.x entrypoint (V2 plugin SDK). Mirrors V1 index.js semantics
 // (token_summary tool + usage/command accounting) without zod: tool args are
@@ -111,29 +112,29 @@ function renderSummary(sessionID, session) {
   const total = sessionTotal(session);
   const cost = sessionCost(session);
 
-  const agentRows = [];
-  for (const [name, record] of session.agents) {
-    const agentTokens = agentTotal(record);
-    const pct = total > 0 ? ((agentTokens / total) * 100).toFixed(1) : "0.0";
-    const cache = record.cacheRead + record.cacheWrite;
-    agentRows.push([
-      name,
-      record.input.toLocaleString(),
-      record.output.toLocaleString(),
-      record.reasoning.toLocaleString(),
-      `${cache.toLocaleString()} (${record.cacheRead.toLocaleString()} read / ${record.cacheWrite.toLocaleString()} write)`,
-      agentTokens.toLocaleString(),
-      `${pct}%`,
-    ]);
-  }
-
   // Sort agents by token total descending, then by name.
-  agentRows.sort((a, b) => {
-    const totalA = parseInt(a[5].replace(/,/g, ""), 10);
-    const totalB = parseInt(b[5].replace(/,/g, ""), 10);
-    if (totalB !== totalA) return totalB - totalA;
-    return a[0].localeCompare(b[0]);
-  });
+  const agentRows = [...session.agents.entries()]
+    .map(([name, record]) => ({
+      name,
+      record,
+      tokens: agentTotal(record),
+    }))
+    .sort(
+      (a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name),
+    )
+    .map(({ name, record, tokens }) => {
+      const pct = total > 0 ? ((tokens / total) * 100).toFixed(1) : "0.0";
+      const cache = record.cacheRead + record.cacheWrite;
+      return [
+        name,
+        record.input.toLocaleString(),
+        record.output.toLocaleString(),
+        record.reasoning.toLocaleString(),
+        `${cache.toLocaleString()} (${record.cacheRead.toLocaleString()} read / ${record.cacheWrite.toLocaleString()} write)`,
+        tokens.toLocaleString(),
+        `${pct}%`,
+      ];
+    });
 
   const toolRows = sortByCountDescThenName(session.tools).map(([name, count]) => [
     name,
@@ -258,25 +259,14 @@ export default Plugin.define({
     });
 
     // Accumulate token usage from session events.
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        for await (const event of ctx.event.subscribe({
-          signal: controller.signal,
-        })) {
-          const data = event?.data;
-          const sessionID = data?.sessionID;
-          if (!sessionID) continue;
-          if (event.type === "session.step.ended" && data.tokens) {
-            const agent = pendingAgent.get(sessionID) || "unknown";
-            accumulateTokens(getSession(sessionID), agent, data.tokens, data.cost);
-          }
-        }
-      } catch {
-        // Aborted or stream errors are expected on unload.
+    return subscribeEvents(ctx, (event) => {
+      const data = event?.data;
+      const sessionID = data?.sessionID;
+      if (!sessionID) return;
+      if (event.type === "session.step.ended" && data.tokens) {
+        const agent = pendingAgent.get(sessionID) || "unknown";
+        accumulateTokens(getSession(sessionID), agent, data.tokens, data.cost);
       }
-    })();
-
-    return () => controller.abort();
+    });
   },
 });

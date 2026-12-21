@@ -188,19 +188,17 @@ export function buildAgentBlockJson(
 const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
 
 /**
- * Plugin entries for a runtime filtered down to the default registration
- * (ponytail and wayforge-commands for OpenCode V2; Kilo stays ponytail-only
- * because its V1 entrypoints never ship a `wayforge-commands` variant).
+ * Plugin entries for the OpenCode V2 default registration (ponytail and
+ * wayforge-commands), filtered to exact directory entries. Kilo output still
+ * uses the hardcoded `PLUGIN_ENTRY` in the V1 template path.
  */
-function defaultPluginEntries(runtime: Runtime): string[] {
-	const prefixes = DEFAULT_PLUGIN_NAMES.map(
-		(name) => `./${ARTIFACT_ROOT}/plugins/${name}`,
-	)
-	return pluginEntriesFor(runtime).filter((entry) =>
-		prefixes.some(
-			(prefix) => entry === prefix || entry.startsWith(`${prefix}/`),
+function defaultPluginEntries(): string[] {
+	const entries = new Set(
+		DEFAULT_PLUGIN_NAMES.map(
+			(name) => `./${ARTIFACT_ROOT}/plugins/${name}`,
 		),
 	)
+	return pluginEntriesFor('opencode').filter((entry) => entries.has(entry))
 }
 
 /** Translate a V1 model fragment into the native V2 `Config.ModelEncoded`. */
@@ -325,7 +323,7 @@ export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 			share: 'disabled',
 			[keys.agents]: buildAgentsV2(opts.selected, opts.sourceDir),
 			[keys.providers]: buildProvidersV2(opts.selected, opts.sourceDir),
-			[keys.plugins]: defaultPluginEntries(opts.runtime),
+			[keys.plugins]: defaultPluginEntries(),
 			skills: [SKILLS_CONFIG_PATH],
 			[keys.permissions]: [
 				{ action: 'skill', resource: '*', effect: 'allow' },
@@ -430,7 +428,7 @@ export function isRuntimeConfigStale(
 	) {
 		return true
 	}
-	const requiredPlugins = defaultPluginEntries('opencode')
+	const requiredPlugins = defaultPluginEntries()
 	const plugins = parsed[RUNTIME_SHAPES.opencode.keys.plugins]
 	return (
 		!Array.isArray(plugins) ||

@@ -9,7 +9,6 @@ Counts tokens for text files using the `cl100k_base` tokenizer via `gpt-tokenize
 ### Arguments
 
 - `paths` (array of strings, required): file globs or directory paths to scan.
-- `encoding` (string, optional): tokenizer encoding. Defaults to `cl100k_base`.
 
 ### Supported file types
 

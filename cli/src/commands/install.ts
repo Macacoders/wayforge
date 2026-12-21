@@ -433,9 +433,7 @@ function removeRetiredOpenCodeCommandPointer(
 	if (!isLinkedDirectory(absolute)) {
 		return
 	}
-	if (
-		!pointsAt(absolute, posixPath(path.join('..', '.agents', 'commands')))
-	) {
+	if (!pointsAt(absolute, `../${ARTIFACT_ROOT}/commands`)) {
 		return
 	}
 	if (ctx.dryRun) {
