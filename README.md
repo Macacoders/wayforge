@@ -73,11 +73,12 @@ Use `--dry-run` to preview and `--force` to refresh managed files. Remove the CL
 `wfg install` installs wayforge artifacts into one canonical `.agents/` tree and wires each runtime to it:
 
 - **`.agents/`** — installed agents, commands, skills, and plugins under `.agents/{agents,commands,skills,plugins}`. Runtime content lives here; `.opencode/` and `.kilo/` no longer hold wayforge copies.
-- **`opencode.jsonc` / `kilo.jsonc`** — generated runtime config. OpenCode 2.x emits the native V2 shape: plural `agents`/`providers`/`plugins`/`permissions` keys plus a `skills` array, with directory plugin entries (`./.agents/plugins/ponytail`). Kilo Code keeps the V1 shape: `agent`/`provider`/`plugin` (file entry)/`permission` map and `skills.paths` (`.agents/plugins/ponytail/ponytail.mjs`). Shared agent frontmatter carries both `permission:` (Kilo) and `permissions:` (OpenCode 2.x; OpenCode logs a deprecation warning for the ignored V1 key, Kilo is expected to ignore the extra `permissions` key (Kilo 7.8.17/7.9.0 re-check pending; ADR-0051)). See [ADR-0051](./docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md).
-- **`.opencode/agents` + `.opencode/commands`** — OpenCode directory pointers to the matching `.agents/` categories (relative symlink, or Windows junction fallback).
+- **`opencode.jsonc` / `kilo.jsonc`** — generated runtime config. OpenCode 2.x emits the native V2 shape: plural `agents`/`providers`/`plugins`/`permissions` keys plus a `skills` array, with directory plugin entries (`./.agents/plugins/ponytail`, `./.agents/plugins/wayforge-commands`). Kilo Code keeps the V1 shape: `agent`/`provider`/`plugin` (file entry)/`permission` map and `skills.paths` (`.agents/plugins/ponytail/ponytail.mjs`). Shared agent frontmatter carries both `permission:` (Kilo) and `permissions:` (OpenCode 2.x; OpenCode logs a deprecation warning for the ignored V1 key, Kilo is expected to ignore the extra `permissions` key (Kilo 7.8.17/7.9.0 re-check pending; ADR-0051)). See [ADR-0051](./docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md).
+- **`.opencode/agents`** — OpenCode directory pointer to `.agents/agents` (relative symlink, or Windows junction fallback); `.opencode/commands` is retired for OpenCode V2, where commands are registered from `.agents/commands/*.md` by the default `wayforge-commands` plugin.
 - **`.kilo/agents` + `.kilo/commands`** — Kilo Code directory pointers to `.agents/` (Kilo no longer reads `.opencode/`).
 - **`.claude/agents`, `.claude/commands`, `.claude/skills`, `CLAUDE.md`** — Claude Code projection generated at install time from `base/**`. Agents, commands, and colliding skills are generated copies; skill-only entries link to `.agents/skills`. `CLAUDE.md` imports `@AGENTS.md`. These are build artifacts, not source.
 - **`.wayforge-managed`** — the manifest of managed paths (with a `project_id` header) that tracks everything wayforge owns.
+- **`token-counter`** — shipped under `.agents/plugins/token-counter/` but unregistered by default; its `gpt-tokenizer` dependency/loading fix is deferred to #273.
 
 Pi reads `.agents/skills/**/SKILL.md` natively and needs no installer step. OpenCode and Kilo still use pointers plus generated config; Claude Code is the exception — its translated projection is generated because its frontmatter must be translated (ADR-0048). Per-runtime materialization of `.agents/` for other runtimes is future work. See [`docs/compatibility-matrix.md`](./docs/compatibility-matrix.md) for verified runtime support.
 
@@ -299,7 +300,7 @@ Deep memory guidance is in [`docs/ai/README.md`](./docs/ai/README.md); determini
 
 ## Contribute
 
-Edit source templates under `base/**`. `base/{agents,commands,skills,plugins}` are installed into `.agents/`; `base/{config,permissions}` are installer inputs and are never installed. Never edit generated `.agents/` content, runtime pointer directories (`.opencode/agents`, `.opencode/commands`, `.kilo/agents`, `.kilo/commands`), or generated config files — they are gitignored and overwritten on reinstall.
+Edit source templates under `base/**`. `base/{agents,commands,skills,plugins}` are installed into `.agents/`; `base/{config,permissions}` are installer inputs and are never installed. Never edit generated `.agents/` content, runtime pointer directories (`.opencode/agents`, `.kilo/agents`, `.kilo/commands`), or generated config files — they are gitignored and overwritten on reinstall.
 
 > **Protection rule:** Agents must never merge changes to `develop` that touch `base/` markdown files for skills, agents, or commands — `base/skills/**/SKILL.md`, `base/agents/**/*.md`, and `base/commands/**/*.md`. Changes to these files must always be validated through a pull request.
 

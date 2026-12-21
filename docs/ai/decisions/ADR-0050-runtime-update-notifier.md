@@ -9,7 +9,7 @@ Status: Accepted
 
 ## Context
 
-ADR-0047 removed the automatic release notice, the 24-hour cache, `update-check.json`, `WAYFORGE_NO_UPDATE_CHECK`, and cache-related `WAYFORGE_STATE_DIR` from the CLI: installed users get no in-band signal that a new release exists. Issue #239 revisits passive discovery, but only as an **opt-in runtime plugin** for OpenCode and Kilo Code — never as CLI behavior. The installer registers only the ponytail plugin today (`cli/src/lib/config-gen.ts` emits a one-element `plugin` array), so installer plugin selection is a separate follow-up (#273); until it lands, activation is manual registration in the generated runtime config.
+ADR-0047 removed the automatic release notice, the 24-hour cache, `update-check.json`, `WAYFORGE_NO_UPDATE_CHECK`, and cache-related `WAYFORGE_STATE_DIR` from the CLI: installed users get no in-band signal that a new release exists. Issue #239 revisits passive discovery, but only as an **opt-in runtime plugin** for OpenCode and Kilo Code — never as CLI behavior. The installer registers only the ponytail plugin today (`cli/src/lib/config-gen.ts` emits a one-element `plugin` array), so installer plugin selection is a separate follow-up (#273); until it lands, activation is manual registration in the generated runtime config. *(Dated note, amended 2026-12-21: ADR-0051 Decision 5 supersedes the "installer registers only the ponytail plugin today" statement for OpenCode V2 — OpenCode V2 also registers `wayforge-commands` by default; Kilo remains ponytail-only. The historical statement above is preserved for the pre-amendment record.)*
 
 ## Decision
 

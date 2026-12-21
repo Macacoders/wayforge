@@ -1,7 +1,7 @@
 ---
 status: in-progress
 created: 2026-10-22
-updated: 2026-12-17
+updated: 2026-12-21
 task: 7/7
 sequence: B
 issue: 279
@@ -13,6 +13,8 @@ required_gates:
 ---
 
 # OpenCode V2 migration (Plan B) - Issue #226
+
+**Fix plan follow-up (2026-12-21):** the three validation findings are addressed by the fix plan `docs/ai/plans/2026-12-21_194700-issue-279-opencode-v2-validation-fixes.md` (Tasks 1-3: version parsing, V2 command ownership/ponytail/session-tracker, install wiring). Point 4 (`token-counter`/`gpt-tokenizer`) is deferred to #273. Human runtime revalidation remains pending; this plan stays `status: in-progress` with `task: 7/7` (Plan B not completed).
 
 **Tracking:** GitHub issue #279, child of #226. Re-planned 2026-12-17 from `develop` at `b502290` after Plan A (#278) merged. This document supersedes the deferred outline at the same path on branch `feature/issue-279-opencode-v2-migration` (commit `fd3a586`); replace that branch's outline with this file when continuing.
 
