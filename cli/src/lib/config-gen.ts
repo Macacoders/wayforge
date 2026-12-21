@@ -383,134 +383,6 @@ function isLegacyLayoutContent(content: string): boolean {
 	)
 }
 
-/** Index just past the closing quote of the string starting at `start`. */
-function skipJsonString(content: string, start: number): number {
-	let i = start + 1
-	while (i < content.length && content[i] !== '"') {
-		if (content[i] === '\\') {
-			i++
-		}
-		i++
-	}
-	return i + 1
-}
-
-/**
- * Exact top-level key match: scans JSON/JSONC content and reports whether
- * `"key":` appears at object depth 1. String contents and `//` comments are
- * skipped, so nested keys (e.g. an agent entry's `permission`) and text
- * inside string values never match.
- */
-function hasExactKey(content: string, key: string): boolean {
-	let depth = 0
-	let i = 0
-	while (i < content.length) {
-		const ch = content[i]
-		if (ch === '"') {
-			const end = skipJsonString(content, i)
-			if (depth === 1) {
-				const name = content.slice(i + 1, end - 1)
-				let j = end
-				while (j < content.length && /\s/.test(content[j])) {
-					j++
-				}
-				if (content[j] === ':' && name === key) {
-					return true
-				}
-			}
-			i = end
-			continue
-		}
-		if (ch === '/' && content[i + 1] === '/') {
-			while (i < content.length && content[i] !== '\n') {
-				i++
-			}
-			continue
-		}
-		if (ch === '{' || ch === '[') {
-			depth++
-		} else if (ch === '}' || ch === ']') {
-			depth--
-		}
-		i++
-	}
-	return false
-}
-
-/**
- * String values of a top-level JSON/JSONC array key, or null when the key is
- * absent or not an array. Reuses the same scanner discipline as
- * `hasExactKey`: string contents and `//` comments are skipped, and only
- * depth-2 strings (direct array elements) are collected.
- */
-function topLevelArrayValues(content: string, key: string): string[] | null {
-	let depth = 0
-	let i = 0
-	while (i < content.length) {
-		const ch = content[i]
-		if (ch === '"') {
-			const end = skipJsonString(content, i)
-			if (depth === 1) {
-				const name = content.slice(i + 1, end - 1)
-				let j = end
-				while (j < content.length && /\s/.test(content[j])) {
-					j++
-				}
-				if (content[j] === ':' && name === key) {
-					let k = j + 1
-					while (k < content.length && /\s/.test(content[k])) {
-						k++
-					}
-					if (content[k] !== '[') return null
-					depth++
-					k++
-					const values: string[] = []
-					while (k < content.length) {
-						const c = content[k]
-						if (c === '"') {
-							const e = skipJsonString(content, k)
-							if (depth === 2) {
-								values.push(content.slice(k + 1, e - 1))
-							}
-							k = e
-							continue
-						}
-						if (c === '/' && content[k + 1] === '/') {
-							while (k < content.length && content[k] !== '\n') {
-								k++
-							}
-							continue
-						}
-						if (c === '[') {
-							depth++
-						} else if (c === ']') {
-							depth--
-							if (depth < 2) break
-						}
-						k++
-					}
-					return values
-				}
-			}
-			i = end
-			continue
-		}
-		if (ch === '/' && content[i + 1] === '/') {
-			while (i < content.length && content[i] !== '\n') {
-				i++
-			}
-			continue
-		}
-		if (ch === '{' || ch === '[') {
-			depth++
-		} else if (ch === '}' || ch === ']') {
-			depth--
-		}
-		i++
-	}
-	return null
-}
-
 /**
  * Runtime-aware staleness check for wayforge-managed configs. Beyond the
  * legacy-layout checks (`.opencode/` references or a missing `"skills"`
@@ -535,23 +407,35 @@ export function isRuntimeConfigStale(
 	if (runtime !== 'opencode') {
 		return false
 	}
+	// Strip the managed header comment line; the body is plain JSON.
+	const body = content.split('\n').slice(1).join('\n')
+	let parsed: Record<string, unknown>
+	try {
+		parsed = JSON.parse(body) as Record<string, unknown>
+	} catch {
+		return true
+	}
 	// Required native V2 keys for OpenCode and the V1 singular keys for
 	// kilocode come from the descriptor; Kilo stays V1, revisit if it ships
 	// V2 (issue #277).
 	const requiredKeys = Object.values(RUNTIME_SHAPES.opencode.keys)
 	const legacyKeys = Object.values(RUNTIME_SHAPES.kilocode.keys)
 	if (
-		requiredKeys.some((key) => !hasExactKey(content, key)) ||
-		legacyKeys.some((key) => hasExactKey(content, key))
+		requiredKeys.some(
+			(key) => !Object.prototype.hasOwnProperty.call(parsed, key),
+		) ||
+		legacyKeys.some((key) =>
+			Object.prototype.hasOwnProperty.call(parsed, key),
+		)
 	) {
 		return true
 	}
 	const requiredPlugins = defaultPluginEntries('opencode')
-	const plugins = topLevelArrayValues(
-		content,
-		RUNTIME_SHAPES.opencode.keys.plugins,
+	const plugins = parsed[RUNTIME_SHAPES.opencode.keys.plugins]
+	return (
+		!Array.isArray(plugins) ||
+		requiredPlugins.some((entry) => !plugins.includes(entry))
 	)
-	return !plugins || requiredPlugins.some((entry) => !plugins.includes(entry))
 }
 
 export function syncGeneratedOpenCodeJsonc(

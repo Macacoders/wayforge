@@ -229,7 +229,7 @@ export async function doInstall(
 					// generic manifest loop only handles `.agents` content.
 					continue
 				}
-				if (relPath === RETIRED_OPENCODE_COMMAND_POINTER) {
+				if (isRetiredOpenCodeCommandPointerPath(relPath)) {
 					// Handled once by removeRetiredOpenCodeCommandPointer above.
 					continue
 				}
@@ -438,14 +438,23 @@ function removeRetiredOpenCodeCommandPointer(
 	) {
 		return
 	}
-	rm(absolute, ctx)
 	if (ctx.dryRun) {
 		ctx.log(
 			`DRY-RUN: would remove retired pointer: ${RETIRED_OPENCODE_COMMAND_POINTER}`,
 		)
-	} else {
-		ctx.log(`removed retired pointer: ${RETIRED_OPENCODE_COMMAND_POINTER}`)
+		return
 	}
+	rm(absolute, ctx)
+	ctx.log(`removed retired pointer: ${RETIRED_OPENCODE_COMMAND_POINTER}`)
+}
+
+/**
+ * True only for the retired `.opencode/commands` pointer itself, not for
+ * legacy command files under it — those must still migrate/clean up/report
+ * as residuals.
+ */
+function isRetiredOpenCodeCommandPointerPath(relPath: string): boolean {
+	return relPath === RETIRED_OPENCODE_COMMAND_POINTER
 }
 
 /** Remove legacy managed files that were synced into the canonical tree. */
@@ -455,7 +464,7 @@ function removeManagedLegacyPaths(
 	ctx: ManifestContext,
 ): void {
 	for (const relPath of manifestPaths) {
-		if (relPath === RETIRED_OPENCODE_COMMAND_POINTER) {
+		if (isRetiredOpenCodeCommandPointerPath(relPath)) {
 			continue
 		}
 		if (!isCleanupEligibleLegacyPath(repo, relPath, manifestPaths)) {
@@ -524,8 +533,7 @@ function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 		.map((file) => posixPath(path.relative(repo, file)))
 		.filter(
 			(relPath) =>
-				relPath !== RETIRED_OPENCODE_COMMAND_POINTER &&
-				!relPath.startsWith(`${RETIRED_OPENCODE_COMMAND_POINTER}/`) &&
+				!isRetiredOpenCodeCommandPointerPath(relPath) &&
 				!pointerPrefixes.some((prefix) => relPath.startsWith(prefix)),
 		)
 }

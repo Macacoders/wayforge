@@ -6,6 +6,8 @@ import { renderTable } from "../lib/render-table.js";
 // plain JSON Schema objects. The V1 helpers below are duplicated on purpose —
 // V1 index.js must stay
 // untouched (Kilo/V1 consumers keep it until #277 retires the V1 line).
+// ponytail: debt — V2 helpers duplicate frozen V1 index.js; extract shared
+// pure helpers when #277 retires the V1 line.
 
 /**
  * In-memory session tracker.

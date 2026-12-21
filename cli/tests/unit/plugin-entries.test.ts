@@ -265,6 +265,67 @@ const SESSION_TRACKER_DIR = path.resolve(
 	'../../../base/plugins/session-tracker',
 )
 
+interface TrackerRegistry {
+	context?: (event: unknown) => Promise<unknown>
+	prompt?: (event: unknown) => Promise<unknown>
+	'execute.after'?: (event: unknown) => Promise<unknown>
+}
+
+const STEP_ENDED = (sessionID: string) => ({
+	type: 'session.step.ended',
+	data: {
+		sessionID,
+		tokens: {
+			input: 10,
+			output: 5,
+			reasoning: 0,
+			cache: { read: 0, write: 0 },
+		},
+		cost: 0.01,
+	},
+})
+
+function makeTrackerContext(events: Array<unknown> = []) {
+	const hooks: TrackerRegistry = {}
+	const added: Array<Record<string, unknown>> = []
+	const subscriptions: Array<{ signal?: AbortSignal }> = []
+	const ctx = {
+		session: {
+			hook: async (
+				name: string,
+				fn: (event: unknown) => Promise<unknown>,
+			) => {
+				hooks[name as keyof TrackerRegistry] = fn
+			},
+		},
+		tool: {
+			transform: async (
+				fn: (editor: { add: (t: unknown) => void }) => void,
+			) => {
+				fn({ add: (t) => added.push(t as Record<string, unknown>) })
+			},
+			hook: async (
+				name: string,
+				fn: (event: unknown) => Promise<unknown>,
+			) => {
+				hooks[name as keyof TrackerRegistry] = fn
+			},
+		},
+		event: {
+			subscribe: (options: { signal?: AbortSignal }) => {
+				subscriptions.push(options)
+				return (async function* () {
+					for (const event of events) {
+						yield event
+					}
+					// Then stays pending until abort.
+				})()
+			},
+		},
+	}
+	return { ctx, hooks, added, subscriptions }
+}
+
 describe('session-tracker plugin entries', () => {
 	it('opencode descriptor entry is a directory under base/plugins/session-tracker', () => {
 		const entries = pluginEntriesFor('opencode')
@@ -311,53 +372,6 @@ describe('session-tracker plugin entries', () => {
 })
 
 describe('session-tracker V2 setup with mock context', () => {
-	interface TrackerRegistry {
-		context?: (event: unknown) => Promise<unknown>
-		prompt?: (event: unknown) => Promise<unknown>
-		'execute.after'?: (event: unknown) => Promise<unknown>
-	}
-
-	function makeTrackerContext(events: Array<unknown> = []) {
-		const hooks: TrackerRegistry = {}
-		const added: Array<Record<string, unknown>> = []
-		const subscriptions: Array<{ signal?: AbortSignal }> = []
-		const ctx = {
-			session: {
-				hook: async (
-					name: string,
-					fn: (event: unknown) => Promise<unknown>,
-				) => {
-					hooks[name as keyof TrackerRegistry] = fn
-				},
-			},
-			tool: {
-				transform: async (
-					fn: (editor: { add: (t: unknown) => void }) => void,
-				) => {
-					fn({ add: (t) => added.push(t as Record<string, unknown>) })
-				},
-				hook: async (
-					name: string,
-					fn: (event: unknown) => Promise<unknown>,
-				) => {
-					hooks[name as keyof TrackerRegistry] = fn
-				},
-			},
-			event: {
-				subscribe: (options: { signal?: AbortSignal }) => {
-					subscriptions.push(options)
-					return (async function* () {
-						for (const event of events) {
-							yield event
-						}
-						// Then stays pending until abort.
-					})()
-				},
-			},
-		}
-		return { ctx, hooks, added, subscriptions }
-	}
-
 	it('registers the token_summary tool with JSON schema and codemode off', async () => {
 		const { ctx, added } = makeTrackerContext()
 		const cleanup = await sessionTrackerV2.setup(ctx as never)
@@ -374,21 +388,7 @@ describe('session-tracker V2 setup with mock context', () => {
 	})
 
 	it('context hook captures the pending agent per session', async () => {
-		const { ctx, hooks, added } = makeTrackerContext([
-			{
-				type: 'session.step.ended',
-				data: {
-					sessionID: 's-agent',
-					tokens: {
-						input: 100,
-						output: 50,
-						reasoning: 0,
-						cache: { read: 0, write: 0 },
-					},
-					cost: 0.01,
-				},
-			},
-		])
+		const { ctx, hooks, added } = makeTrackerContext([STEP_ENDED('s-agent')])
 		await sessionTrackerV2.setup(ctx as never)
 		await hooks.context!({ sessionID: 's-agent', agent: 'build' })
 		const execute = added[0]!.execute as (
@@ -402,21 +402,7 @@ describe('session-tracker V2 setup with mock context', () => {
 	})
 
 	it('execute.after hook counts tool invocations', async () => {
-		const { ctx, hooks, added } = makeTrackerContext([
-			{
-				type: 'session.step.ended',
-				data: {
-					sessionID: 's-tools',
-					tokens: {
-						input: 100,
-						output: 50,
-						reasoning: 0,
-						cache: { read: 0, write: 0 },
-					},
-					cost: 0.01,
-				},
-			},
-		])
+		const { ctx, hooks, added } = makeTrackerContext([STEP_ENDED('s-tools')])
 		await sessionTrackerV2.setup(ctx as never)
 		await hooks['execute.after']!({ sessionID: 's-tools', tool: 'read' })
 		await hooks['execute.after']!({ sessionID: 's-tools', tool: 'read' })
@@ -433,21 +419,7 @@ describe('session-tracker V2 setup with mock context', () => {
 	})
 
 	it('prompt hook counts commands detected via leading /name', async () => {
-		const { ctx, hooks, added } = makeTrackerContext([
-			{
-				type: 'session.step.ended',
-				data: {
-					sessionID: 's-cmds',
-					tokens: {
-						input: 100,
-						output: 50,
-						reasoning: 0,
-						cache: { read: 0, write: 0 },
-					},
-					cost: 0.01,
-				},
-			},
-		])
+		const { ctx, hooks, added } = makeTrackerContext([STEP_ENDED('s-cmds')])
 		await sessionTrackerV2.setup(ctx as never)
 		await hooks.prompt!({
 			sessionID: 's-cmds',
@@ -930,51 +902,6 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 })
 
 describe('session-tracker V2 prompt hook with wayforge metadata', () => {
-	const STEP_ENDED = (sessionID: string) => ({
-		type: 'session.step.ended',
-		data: {
-			sessionID,
-			tokens: {
-				input: 10,
-				output: 5,
-				reasoning: 0,
-				cache: { read: 0, write: 0 },
-			},
-			cost: 0.01,
-		},
-	})
-
-	function makeTrackerContext(events: Array<unknown> = []) {
-		const hooks: Record<string, (event: unknown) => Promise<unknown>> = {}
-		const added: Array<Record<string, unknown>> = []
-		const ctx = {
-			session: {
-				hook: async (name: string, fn: (event: unknown) => Promise<unknown>) => {
-					hooks[name] = fn
-				},
-			},
-			tool: {
-				transform: async (
-					fn: (editor: { add: (t: unknown) => void }) => void,
-				) => {
-					fn({ add: (t) => added.push(t as Record<string, unknown>) })
-				},
-				hook: async (name: string, fn: (event: unknown) => Promise<unknown>) => {
-					hooks[name] = fn
-				},
-			},
-			event: {
-				subscribe: () =>
-					(async function* () {
-						for (const event of events) {
-							yield event
-						}
-					})(),
-			},
-		}
-		return { ctx, hooks, added }
-	}
-
 	function commandCount(
 		added: Array<Record<string, unknown>>,
 		sessionID: string,

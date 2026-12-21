@@ -7,6 +7,8 @@ import path from "node:path";
 // OpenCode 2.x entrypoint (V2 plugin SDK). Mirrors V1 index.js semantics
 // (count_tokens tool) without zod: tool args are plain JSON Schema objects.
 // Note: token_summary lives in session-tracker, not here.
+// ponytail: debt — helpers below duplicate V1 index.js; share helpers with V1
+// when #277/#273 changes the V1 entrypoint.
 
 const SUPPORTED_EXTENSIONS = new Set([
   ".md",
