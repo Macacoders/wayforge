@@ -3,6 +3,7 @@ import { encode } from "gpt-tokenizer";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  DEFAULT_ENCODING,
   collectFiles,
   formatResults,
   isSupportedFile,
@@ -14,7 +15,7 @@ export async function server(input) {
     tool: {
       count_tokens: tool({
         description:
-          "Count tokens in AI configuration files using cl100k_base encoding. Scans Markdown, JSON/JSONC, YAML, and text files.",
+          `Count tokens in AI configuration files using ${DEFAULT_ENCODING} encoding. Scans Markdown, JSON/JSONC, YAML, and text files.`,
         args: {
           paths: tool.schema
             .array(tool.schema.string())
@@ -22,12 +23,12 @@ export async function server(input) {
           encoding: tool.schema
             .string()
             .optional()
-            .default("cl100k_base")
-            .describe("Tokenizer encoding (default: cl100k_base)"),
+            .default(DEFAULT_ENCODING)
+            .describe(`Tokenizer encoding (default: ${DEFAULT_ENCODING})`),
         },
         async execute(args, ctx) {
           const baseDir = ctx.directory ?? process.cwd();
-          const encoding = args.encoding ?? "cl100k_base";
+          const encoding = args.encoding ?? DEFAULT_ENCODING;
 
           const patterns = resolvePatterns(args.paths, baseDir);
           const allFiles = collectFiles(patterns);

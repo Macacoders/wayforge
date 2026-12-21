@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { renderTable } from "./render-table.js";
 
+export const DEFAULT_ENCODING = "cl100k_base";
+
 const SUPPORTED_EXTENSIONS = new Set([
   ".md",
   ".json",
@@ -67,7 +69,7 @@ export function formatResults(
   results,
   total,
   fileCount,
-  encoding = "cl100k_base",
+  encoding = DEFAULT_ENCODING,
 ) {
   if (results.length === 0) return `Encoding: ${encoding}`;
 

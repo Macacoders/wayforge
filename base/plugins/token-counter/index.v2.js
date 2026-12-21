@@ -3,6 +3,7 @@ import { encode } from "gpt-tokenizer";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  DEFAULT_ENCODING,
   collectFiles,
   formatResults,
   isSupportedFile,
@@ -23,7 +24,7 @@ export default Plugin.define({
       editor.add({
         name: "count_tokens",
         description:
-          "Count tokens in AI configuration files using cl100k_base encoding. Scans Markdown, JSON/JSONC, YAML, and text files.",
+          `Count tokens in AI configuration files using ${DEFAULT_ENCODING} encoding. Scans Markdown, JSON/JSONC, YAML, and text files.`,
         options: { codemode: false },
         input: {
           type: "object",
