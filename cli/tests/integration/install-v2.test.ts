@@ -5,10 +5,12 @@ import os from 'os'
 import path from 'path'
 import { doInstall } from '../../src/commands/install.js'
 import { generateOpenCodeJsonc } from '../../src/lib/config-gen.js'
+import { readManagedManifest } from '../../src/lib/manifest.js'
 import { MANAGED_OPENCODE_HEADER } from '../../src/lib/context.js'
 import {
 	captureLogs,
 	configFileFor,
+	symlinks,
 	expectPointer,
 	installOptions,
 	mockExit,
@@ -82,7 +84,10 @@ describe('install v2 runtime integration', () => {
 		expectValidOpenCodeV2Config(config)
 		expect(config.agents).toBeDefined()
 		expect(config.providers).toBeDefined()
-		expect(config.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(config.plugins).toEqual([
+			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
+		])
 		expect(config.permissions).toBeDefined()
 		expect(config.skills).toEqual(['./.agents/skills'])
 		expect(config.agent).toBeUndefined()
@@ -100,7 +105,12 @@ describe('install v2 runtime integration', () => {
 		expect(agentContents['code.md']).not.toContain('temperature:')
 
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
-		expectPointer(repo, '.opencode/commands', '.agents/commands')
+		expect(fs.pathExistsSync(path.join(repo, '.agents', 'commands'))).toBe(
+			true,
+		)
+		expect(fs.pathExistsSync(path.join(repo, '.opencode', 'commands'))).toBe(
+			false,
+		)
 		expect(fs.pathExistsSync(path.join(repo, '.agents', 'skills'))).toBe(
 			true,
 		)
@@ -165,7 +175,10 @@ describe('install v2 runtime integration', () => {
 		expectValidOpenCodeV2Config(config)
 		expect(config.agents).toBeDefined()
 		expect(config.providers).toBeDefined()
-		expect(config.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(config.plugins).toEqual([
+			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
+		])
 		expect(config.agent).toBeUndefined()
 		expect(config.provider).toBeUndefined()
 		expect(config.plugin).toBeUndefined()
@@ -191,7 +204,10 @@ describe('install v2 runtime integration', () => {
 		expectValidOpenCodeV2Config(config)
 		expect(config.agents).toBeDefined()
 		expect(config.providers).toBeDefined()
-		expect(config.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(config.plugins).toEqual([
+			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
+		])
 
 		expect(fs.pathExistsSync(path.join(repo, '.agents', 'agents'))).toBe(
 			true,
@@ -203,7 +219,9 @@ describe('install v2 runtime integration', () => {
 			true,
 		)
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
-		expectPointer(repo, '.opencode/commands', '.agents/commands')
+		expect(fs.pathExistsSync(path.join(repo, '.opencode', 'commands'))).toBe(
+			false,
+		)
 		expect(
 			fs.pathExistsSync(
 				path.join(repo, '.opencode', 'plugins', 'ponytail'),
@@ -295,7 +313,10 @@ describe('install v2 runtime integration', () => {
 		expectValidOpenCodeV2Config(opencodeConfig)
 		expect(opencodeConfig.agents).toBeDefined()
 		expect(opencodeConfig.providers).toBeDefined()
-		expect(opencodeConfig.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(opencodeConfig.plugins).toEqual([
+			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
+		])
 
 		const kiloConfig = parseGeneratedConfig(
 			fs.readFileSync(path.join(repo, 'kilo.jsonc'), 'utf8'),
@@ -315,8 +336,116 @@ describe('install v2 runtime integration', () => {
 			expect(content).toContain('permissions:')
 		}
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
-		expectPointer(repo, '.opencode/commands', '.agents/commands')
+		expect(fs.pathExistsSync(path.join(repo, '.opencode', 'commands'))).toBe(
+			false,
+		)
 		expectPointer(repo, '.kilo/agents', '.agents/agents')
 		expectPointer(repo, '.kilo/commands', '.agents/commands')
 	})
+
+	it.skipIf(!symlinks)(
+		'removes a retired commands pointer and refreshes a stale managed config without force',
+		async () => {
+			await doInstall(installOptions(repo, 'opencode'))
+			fs.mkdirpSync(path.join(repo, '.opencode'))
+			fs.symlinkSync(
+				path.join('..', '.agents', 'commands'),
+				path.join(repo, '.opencode', 'commands'),
+				'dir',
+			)
+			const manifestPath = path.join(repo, '.wayforge-managed')
+			fs.appendFileSync(manifestPath, '- .opencode/commands\n')
+			expect(readManagedManifest(repo)).toContain('.opencode/commands')
+			fs.writeFileSync(
+				path.join(repo, 'opencode.jsonc'),
+				[
+					MANAGED_OPENCODE_HEADER,
+					JSON.stringify(
+						{
+							$schema: 'https://opencode.ai/config.json',
+							plugins: ['./.agents/plugins/ponytail'],
+						},
+						null,
+						2,
+					),
+					'',
+				].join('\n'),
+			)
+			const logs = captureLogs()
+
+			await doInstall(installOptions(repo, 'opencode'))
+
+			expect(
+				logs.some((line) =>
+					line.includes('removed retired pointer: .opencode/commands'),
+				),
+			).toBe(true)
+			expect(readManagedManifest(repo)).not.toContain('.opencode/commands')
+			expect(
+				fs.pathExistsSync(path.join(repo, '.agents', 'commands')),
+			).toBe(true)
+			expect(
+				fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+			).toBe(false)
+			const config = parseGeneratedConfig(
+				fs.readFileSync(path.join(repo, 'opencode.jsonc'), 'utf8'),
+			) as Record<string, unknown>
+			expect(config.plugins).toEqual([
+				'./.agents/plugins/ponytail',
+				'./.agents/plugins/wayforge-commands',
+			])
+		},
+	)
+
+	it.skipIf(!symlinks)(
+		'leaves a retired commands pointer untouched in a dry-run refresh',
+		async () => {
+			await doInstall(installOptions(repo, 'opencode'))
+			fs.mkdirpSync(path.join(repo, '.opencode'))
+			fs.symlinkSync(
+				path.join('..', '.agents', 'commands'),
+				path.join(repo, '.opencode', 'commands'),
+				'dir',
+			)
+			const manifestPath = path.join(repo, '.wayforge-managed')
+			fs.appendFileSync(manifestPath, '- .opencode/commands\n')
+			fs.writeFileSync(
+				path.join(repo, 'opencode.jsonc'),
+				[
+					MANAGED_OPENCODE_HEADER,
+					JSON.stringify(
+						{
+							$schema: 'https://opencode.ai/config.json',
+							plugins: ['./.agents/plugins/ponytail'],
+						},
+						null,
+						2,
+					),
+					'',
+				].join('\n'),
+			)
+			const configBefore = fs.readFileSync(
+				path.join(repo, 'opencode.jsonc'),
+				'utf8',
+			)
+			const logs = captureLogs()
+
+			await doInstall(installOptions(repo, 'opencode', { dryRun: true }))
+
+			expect(
+				logs.some((line) =>
+					line.includes(
+						'DRY-RUN: would remove retired pointer: .opencode/commands',
+					),
+				),
+			).toBe(true)
+			expect(
+				fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+			).toBe(true)
+			expect(readManagedManifest(repo)).toContain('.opencode/commands')
+			expect(
+				fs.readFileSync(path.join(repo, 'opencode.jsonc'), 'utf8'),
+			).toBe(configBefore)
+		},
+	)
 })

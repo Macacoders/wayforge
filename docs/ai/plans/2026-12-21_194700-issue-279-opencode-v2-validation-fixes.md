@@ -2,7 +2,7 @@
 status: in-progress
 created: 2026-12-21
 updated: 2026-12-21
-task: 2/5
+task: 3/5
 issue: 279
 parent_issue: 226
 depends_on: 2026-10-22_171638-issue-226-opencode-v2-runtime.md

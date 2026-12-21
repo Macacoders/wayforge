@@ -80,6 +80,7 @@ export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 		},
 		pluginEntries: [
 			pluginEntry('ponytail'),
+			pluginEntry('wayforge-commands'),
 			pluginEntry('session-tracker'),
 			pluginEntry('token-counter'),
 			pluginEntry('wayforge-update'),
@@ -139,14 +140,34 @@ export function pluginEntriesFor(runtime: Runtime): string[] {
 	return [...RUNTIME_SHAPES[runtime].pluginEntries]
 }
 
+/** Categories a runtime may reach through a pointer directory. */
+type PointerCategory = 'agents' | 'commands'
+
+/** Runtime-specific pointer categories; OpenCode V2 serves commands through the `wayforge-commands` plugin instead of a markdown pointer. */
+const RUNTIME_POINTER_CATEGORIES: Partial<
+	Record<Runtime, readonly PointerCategory[]>
+> = {
+	opencode: ['agents'],
+	kilocode: ['agents', 'commands'],
+}
+
 /** Categories reached through a runtime directory pointer. */
-export const POINTER_CATEGORIES = ['agents', 'commands'] as const
+export function pointerCategoriesFor(
+	runtime: Runtime,
+): readonly PointerCategory[] {
+	return RUNTIME_POINTER_CATEGORIES[runtime] ?? []
+}
+
+/** OpenCode pointer retired in favor of plugin-owned commands (issue #279). */
+export const RETIRED_OPENCODE_COMMAND_POINTER = '.opencode/commands'
 
 /** Repo-relative pointer directories for a runtime; empty for projection runtimes like Claude. */
 export function pointerPathsFor(runtime: Runtime): string[] {
 	const root = RUNTIME_POINTER_DIRS[runtime]
 	if (!root) return []
-	return POINTER_CATEGORIES.map((category) => `${root}/${category}`)
+	return pointerCategoriesFor(runtime).map(
+		(category) => `${root}/${category}`,
+	)
 }
 
 /** Every runtime's pointer directories. */

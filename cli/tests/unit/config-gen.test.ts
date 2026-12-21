@@ -41,7 +41,10 @@ function expectOpenCodeV2Shape(
 	expectValidOpenCodeV2Config(config)
 	expect(config.agents).toBeDefined()
 	expect(config.providers).toBeDefined()
-	expect(config.plugins).toEqual(['./.agents/plugins/ponytail'])
+	expect(config.plugins).toEqual([
+		'./.agents/plugins/ponytail',
+		'./.agents/plugins/wayforge-commands',
+	])
 	expect(config.permissions).toEqual([
 		{ action: 'skill', resource: '*', effect: 'allow' },
 	])
@@ -848,7 +851,10 @@ describe('syncGeneratedOpenCodeJsonc', () => {
 			string,
 			unknown
 		>
-		expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(parsed.plugins).toEqual([
+			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
+		])
 		expect(parsed.skills).toEqual(['./.agents/skills'])
 	})
 
@@ -959,7 +965,7 @@ describe('isRuntimeConfigStale', () => {
 	const V2_CONFIG = `{
   "agents": {},
   "providers": {},
-  "plugins": [],
+  "plugins": ["./.agents/plugins/ponytail", "./.agents/plugins/wayforge-commands"],
   "permissions": {},
   "skills": []
 }`
@@ -1019,7 +1025,7 @@ describe('isRuntimeConfigStale', () => {
 
 	it('does not flag plural keys as singular keys', () => {
 		const file = writeManagedConfig(
-			`{ "permissions": {}, "plugins": [], "agents": {}, "providers": {}, "skills": [] }`,
+			`{ "permissions": {}, "plugins": ["./.agents/plugins/ponytail", "./.agents/plugins/wayforge-commands"], "agents": {}, "providers": {}, "skills": [] }`,
 		)
 		expect(isRuntimeConfigStale('opencode', file)).toBe(false)
 	})
@@ -1045,14 +1051,35 @@ describe('isRuntimeConfigStale', () => {
 
 	it('does not flag a nested permission key inside the agents block', () => {
 		const file = writeManagedConfig(
-			`{ "agents": { "permission": {} }, "providers": {}, "plugins": [], "permissions": {}, "skills": [] }`,
+			`{ "agents": { "permission": {} }, "providers": {}, "plugins": ["./.agents/plugins/ponytail", "./.agents/plugins/wayforge-commands"], "permissions": {}, "skills": [] }`,
 		)
 		expect(isRuntimeConfigStale('opencode', file)).toBe(false)
 	})
 
 	it('does not flag a string value containing the permission key text', () => {
 		const file = writeManagedConfig(
-			`{ "agents": {}, "providers": {}, "plugins": [], "permissions": {}, "skills": [], "note": "legacy \\"permission\\": key" }`,
+			`{ "agents": {}, "providers": {}, "plugins": ["./.agents/plugins/ponytail", "./.agents/plugins/wayforge-commands"], "permissions": {}, "skills": [], "note": "legacy \\"permission\\": key" }`,
+		)
+		expect(isRuntimeConfigStale('opencode', file)).toBe(false)
+	})
+
+	it('returns true when opencode plugins list is empty', () => {
+		const file = writeManagedConfig(
+			`{ "agents": {}, "providers": {}, "plugins": [], "permissions": {}, "skills": [] }`,
+		)
+		expect(isRuntimeConfigStale('opencode', file)).toBe(true)
+	})
+
+	it('returns true when opencode plugins list has only the ponytail entry', () => {
+		const file = writeManagedConfig(
+			`{ "agents": {}, "providers": {}, "plugins": ["./.agents/plugins/ponytail"], "permissions": {}, "skills": [] }`,
+		)
+		expect(isRuntimeConfigStale('opencode', file)).toBe(true)
+	})
+
+	it('returns false when opencode plugins list has both default entries', () => {
+		const file = writeManagedConfig(
+			`{ "agents": {}, "providers": {}, "plugins": ["./.agents/plugins/ponytail", "./.agents/plugins/wayforge-commands"], "permissions": {}, "skills": [] }`,
 		)
 		expect(isRuntimeConfigStale('opencode', file)).toBe(false)
 	})

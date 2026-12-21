@@ -106,8 +106,8 @@ describe('legacy .opencode migration', () => {
 		).toBe(true)
 
 		if (symlinks) {
-			expectPointer(repo, '.opencode/commands', '.agents/commands')
-			expect(manifest).toContain('.opencode/commands')
+			expectPointer(repo, '.opencode/agents', '.agents/agents')
+			expect(manifest).toContain('.opencode/agents')
 		}
 	})
 
@@ -197,9 +197,8 @@ describe('legacy .opencode migration', () => {
 
 		if (symlinks) {
 			expectPointer(repo, '.opencode/agents', '.agents/agents')
-			expectPointer(repo, '.opencode/commands', '.agents/commands')
 			expect(manifest).toContain('.opencode/agents')
-			expect(manifest).toContain('.opencode/commands')
+			expect(manifest).not.toContain('.opencode/commands')
 		}
 	})
 
@@ -224,7 +223,10 @@ describe('legacy .opencode migration', () => {
 
 		const config = fs.readFileSync(configPath, 'utf8')
 		const parsed = JSON.parse(config.slice(config.indexOf('{')))
-		expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(parsed.plugins).toEqual([
+			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
+		])
 		expect(parsed.skills).toEqual(['./.agents/skills'])
 
 		await doInstall(installOptions(repo, 'opencode'))
@@ -269,7 +271,10 @@ describe('legacy .opencode migration', () => {
 				)
 			} else {
 				const parsed = JSON.parse(config.slice(config.indexOf('{')))
-				expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
+				expect(parsed.plugins).toEqual([
+					'./.agents/plugins/ponytail',
+					'./.agents/plugins/wayforge-commands',
+				])
 				expect(parsed.skills).toEqual(['./.agents/skills'])
 				expect(Object.keys(parsed)).toContain('agents')
 				expect(Object.keys(parsed)).toContain('providers')
@@ -288,7 +293,10 @@ describe('legacy .opencode migration', () => {
 		expect(fs.pathExistsSync(path.join(repo, 'kilo.jsonc'))).toBe(false)
 		const content = fs.readFileSync(path.join(repo, 'opencode.jsonc'), 'utf8')
 		const parsed = JSON.parse(content.slice(content.indexOf('{')))
-		expect(parsed.plugins).toEqual(['./.agents/plugins/ponytail'])
+		expect(parsed.plugins).toEqual([
+			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
+		])
 	})
 
 	it('preserves user-authored sibling configs during forced mixed refreshes', async () => {

@@ -185,11 +185,12 @@ export function buildAgentBlockJson(
 }
 
 /** Plugins registered by default; #273 owns `--plugins` selection. */
-const DEFAULT_PLUGIN_NAMES = ['ponytail'] as const
+const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
 
 /**
  * Plugin entries for a runtime filtered down to the default registration
- * (ponytail only during Plan B; see confirmed decision D1 on issue #226).
+ * (ponytail and wayforge-commands for OpenCode V2; Kilo stays ponytail-only
+ * because its V1 entrypoints never ship a `wayforge-commands` variant).
  */
 function defaultPluginEntries(runtime: Runtime): string[] {
 	const prefixes = DEFAULT_PLUGIN_NAMES.map(
@@ -437,11 +438,89 @@ function hasExactKey(content: string, key: string): boolean {
 }
 
 /**
+ * String values of a top-level JSON/JSONC array key, or null when the key is
+ * absent or not an array. Reuses the same scanner discipline as
+ * `hasExactKey`: string contents and `//` comments are skipped, and only
+ * depth-2 strings (direct array elements) are collected.
+ */
+function topLevelArrayValues(
+	content: string,
+	key: string,
+): string[] | null {
+	let depth = 0
+	let i = 0
+	while (i < content.length) {
+		const ch = content[i]
+		if (ch === '"') {
+			const end = skipJsonString(content, i)
+			if (depth === 1) {
+				const name = content.slice(i + 1, end - 1)
+				let j = end
+				while (j < content.length && /\s/.test(content[j])) {
+					j++
+				}
+				if (content[j] === ':' && name === key) {
+					let k = j + 1
+					while (k < content.length && /\s/.test(content[k])) {
+						k++
+					}
+					if (content[k] !== '[') return null
+					depth++
+					k++
+					const values: string[] = []
+					while (k < content.length) {
+						const c = content[k]
+						if (c === '"') {
+							const e = skipJsonString(content, k)
+							if (depth === 2) {
+								values.push(content.slice(k + 1, e - 1))
+							}
+							k = e
+							continue
+						}
+						if (c === '/' && content[k + 1] === '/') {
+							while (k < content.length && content[k] !== '\n') {
+								k++
+							}
+							continue
+						}
+						if (c === '[') {
+							depth++
+						} else if (c === ']') {
+							depth--
+							if (depth < 2) break
+						}
+						k++
+					}
+					return values
+				}
+			}
+			i = end
+			continue
+		}
+		if (ch === '/' && content[i + 1] === '/') {
+			while (i < content.length && content[i] !== '\n') {
+				i++
+			}
+			continue
+		}
+		if (ch === '{' || ch === '[') {
+			depth++
+		} else if (ch === '}' || ch === ']') {
+			depth--
+		}
+		i++
+	}
+	return null
+}
+
+/**
  * Runtime-aware staleness check for wayforge-managed configs. Beyond the
  * legacy-layout checks (`.opencode/` references or a missing `"skills"`
- * key), an OpenCode config is stale when it lacks any native V2 key or
- * still carries a V1 singular key (from `RUNTIME_SHAPES`). Kilo configs
- * are only judged by the legacy checks for as long as Kilo stays V1.
+ * key), an OpenCode config is stale when it lacks any native V2 key, still
+ * carries a V1 singular key (from `RUNTIME_SHAPES`), or its top-level
+ * `plugins` array is missing a default plugin entry (issue #279). Kilo
+ * configs are only judged by the legacy checks for as long as Kilo stays V1.
  *
  * Wired into the install refresh loop.
  */
@@ -464,9 +543,20 @@ export function isRuntimeConfigStale(
 	// V2 (issue #277).
 	const requiredKeys = Object.values(RUNTIME_SHAPES.opencode.keys)
 	const legacyKeys = Object.values(RUNTIME_SHAPES.kilocode.keys)
-	return (
+	if (
 		requiredKeys.some((key) => !hasExactKey(content, key)) ||
 		legacyKeys.some((key) => hasExactKey(content, key))
+	) {
+		return true
+	}
+	const requiredPlugins = defaultPluginEntries('opencode')
+	const plugins = topLevelArrayValues(
+		content,
+		RUNTIME_SHAPES.opencode.keys.plugins,
+	)
+	return (
+		!plugins ||
+		requiredPlugins.some((entry) => !plugins.includes(entry))
 	)
 }
 

@@ -60,7 +60,7 @@ describe('ensureRuntimePointers', () => {
 	}
 
 	it.skipIf(!symlinks)(
-		'links opencode agents and commands to .agents and tracks them',
+		'links opencode agents to .agents and tracks them',
 		() => {
 			const blocked = track('opencode')
 
@@ -69,14 +69,10 @@ describe('ensureRuntimePointers', () => {
 				path.join(repo, '.opencode', 'agents'),
 				path.join(repo, '.agents', 'agents'),
 			)
-			expectPointer(
-				path.join(repo, '.opencode', 'commands'),
-				path.join(repo, '.agents', 'commands'),
-			)
 
 			const manifest = readManagedManifest(repo)
 			expect(manifest).toContain('.opencode/agents')
-			expect(manifest).toContain('.opencode/commands')
+			expect(manifest).not.toContain('.opencode/commands')
 		},
 	)
 
@@ -123,9 +119,7 @@ describe('ensureRuntimePointers', () => {
 		expect(
 			manifest.filter((entry) => entry === '.opencode/agents'),
 		).toHaveLength(1)
-		expect(
-			manifest.filter((entry) => entry === '.opencode/commands'),
-		).toHaveLength(1)
+		expect(manifest).not.toContain('.opencode/commands')
 	})
 
 	it.skipIf(!symlinks)(
@@ -139,10 +133,6 @@ describe('ensureRuntimePointers', () => {
 			expectPointer(
 				path.join(repo, '.opencode', 'agents'),
 				path.join(repo, '.agents', 'agents'),
-			)
-			expectPointer(
-				path.join(repo, '.opencode', 'commands'),
-				path.join(repo, '.agents', 'commands'),
 			)
 		},
 	)
@@ -172,10 +162,6 @@ describe('ensureRuntimePointers', () => {
 					'utf8',
 				),
 			).toBe('# local')
-			expectPointer(
-				path.join(repo, '.opencode', 'commands'),
-				path.join(repo, '.agents', 'commands'),
-			)
 			expect(logSpy).toHaveBeenCalledWith(
 				expect.stringContaining('cannot expose .agents artifacts'),
 			)
@@ -322,7 +308,7 @@ describe('ensureRuntimePointers', () => {
 
 		const blocked = track('opencode', ctx)
 
-		expect(blocked).toEqual(['.opencode/agents', '.opencode/commands'])
+		expect(blocked).toEqual(['.opencode/agents'])
 		expect(logSpy).toHaveBeenCalledWith(
 			expect.stringContaining(
 				'cannot create runtime pointer .opencode/agents (EPERM)',
@@ -403,7 +389,7 @@ describe('claude runtime layout', () => {
 describe('isPointerPath', () => {
 	it('matches runtime pointer directories for every runtime', () => {
 		expect(isPointerPath('.opencode/agents')).toBe(true)
-		expect(isPointerPath('.opencode/commands')).toBe(true)
+		expect(isPointerPath('.opencode/commands')).toBe(false)
 		expect(isPointerPath('.kilo/agents')).toBe(true)
 		expect(isPointerPath('.kilo/commands')).toBe(true)
 	})
@@ -412,5 +398,18 @@ describe('isPointerPath', () => {
 		expect(isPointerPath('.agents/agents')).toBe(false)
 		expect(isPointerPath('.opencode/skills')).toBe(false)
 		expect(isPointerPath('.kilo/agents/planner.md')).toBe(false)
+	})
+})
+
+describe('pointerPathsFor', () => {
+	it('returns only the agents pointer for opencode', () => {
+		expect(pointerPathsFor('opencode')).toEqual(['.opencode/agents'])
+	})
+
+	it('returns both pointers for kilocode', () => {
+		expect(pointerPathsFor('kilocode')).toEqual([
+			'.kilo/agents',
+			'.kilo/commands',
+		])
 	})
 })

@@ -51,6 +51,7 @@ import {
 	CLAUDE_ROOT,
 	CONTENT_CATEGORIES,
 	LEGACY_ARTIFACT_ROOT,
+	RETIRED_OPENCODE_COMMAND_POINTER,
 	RUNTIMES,
 	configFileFor,
 	destRelFor,
@@ -65,6 +66,7 @@ import {
 	ensureRuntimePointers,
 	isLinkedDirectory,
 	isValidRuntimePointer,
+	pointsAt,
 } from '../lib/pointers.js'
 import { isCleanupEligibleLegacyPath } from '../lib/legacy-cleanup.js'
 import type { InstallOptions, Runtime } from '../types.js'
@@ -214,6 +216,10 @@ export async function doInstall(
 				}
 			}
 
+			if (options.runtime === 'opencode') {
+				removeRetiredOpenCodeCommandPointer(repo, manifestPaths, ctx)
+			}
+
 			for (const relPath of manifestPaths) {
 				if (
 					relPath === CLAUDE_MEMORY_FILE ||
@@ -221,6 +227,10 @@ export async function doInstall(
 				) {
 					// The Claude surface is re-projected wholesale below; the
 					// generic manifest loop only handles `.agents` content.
+					continue
+				}
+				if (relPath === RETIRED_OPENCODE_COMMAND_POINTER) {
+					// Handled once by removeRetiredOpenCodeCommandPointer above.
 					continue
 				}
 				if (isPointerPath(relPath)) {
@@ -406,6 +416,36 @@ function showIssueCredentialAdvisory(): void {
 
 // ponytail: temporal — the legacy `.opencode` migration helpers below are
 // removable once installs made before the `.agents/` layout have upgraded.
+/**
+ * Remove the retired `.opencode/commands` pointer directory once, before the
+ * generic manifest loop sees it. Only a linked directory that still targets
+ * `../.agents/commands` is removed; unmanaged content there is left untouched.
+ */
+function removeRetiredOpenCodeCommandPointer(
+	repo: string,
+	manifestPaths: string[],
+	ctx: ManifestContext,
+): void {
+	if (!manifestPaths.includes(RETIRED_OPENCODE_COMMAND_POINTER)) {
+		return
+	}
+	const absolute = path.join(repo, RETIRED_OPENCODE_COMMAND_POINTER)
+	if (!isLinkedDirectory(absolute)) {
+		return
+	}
+	if (!pointsAt(absolute, posixPath(path.join('..', '.agents', 'commands')))) {
+		return
+	}
+	rm(absolute, ctx)
+	if (ctx.dryRun) {
+		ctx.log(
+			`DRY-RUN: would remove retired pointer: ${RETIRED_OPENCODE_COMMAND_POINTER}`,
+		)
+	} else {
+		ctx.log(`removed retired pointer: ${RETIRED_OPENCODE_COMMAND_POINTER}`)
+	}
+}
+
 /** Remove legacy managed files that were synced into the canonical tree. */
 function removeManagedLegacyPaths(
 	repo: string,
@@ -413,6 +453,9 @@ function removeManagedLegacyPaths(
 	ctx: ManifestContext,
 ): void {
 	for (const relPath of manifestPaths) {
+		if (relPath === RETIRED_OPENCODE_COMMAND_POINTER) {
+			continue
+		}
 		if (!isCleanupEligibleLegacyPath(repo, relPath, manifestPaths)) {
 			continue
 		}
@@ -479,6 +522,8 @@ function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 		.map((file) => posixPath(path.relative(repo, file)))
 		.filter(
 			(relPath) =>
+				relPath !== RETIRED_OPENCODE_COMMAND_POINTER &&
+				!relPath.startsWith(`${RETIRED_OPENCODE_COMMAND_POINTER}/`) &&
 				!pointerPrefixes.some((prefix) => relPath.startsWith(prefix)),
 		)
 }

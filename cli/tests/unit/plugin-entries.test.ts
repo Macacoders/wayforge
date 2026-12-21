@@ -577,13 +577,16 @@ describe('shipped plugin inventory', () => {
 	)
 	const PLUGINS = [
 		'ponytail',
+		'wayforge-commands',
 		'session-tracker',
 		'token-counter',
 		'wayforge-update',
 	]
+	// V2-only packages may omit `main`; dual-entrypoint packages keep it.
+	const MAIN_LESS = new Set(['wayforge-commands'])
 
-	it('descriptor retains four entries per runtime', () => {
-		expect(pluginEntriesFor('opencode')).toHaveLength(4)
+	it('descriptor retains five opencode and four kilocode entries', () => {
+		expect(pluginEntriesFor('opencode')).toHaveLength(5)
 		expect(pluginEntriesFor('kilocode')).toHaveLength(4)
 	})
 
@@ -599,7 +602,9 @@ describe('shipped plugin inventory', () => {
 			const pkg = JSON.parse(
 				await readFile(path.join(dir, 'package.json'), 'utf8'),
 			)
-			expect(pkg.main, name).toBeTruthy()
+			if (!MAIN_LESS.has(name)) {
+				expect(pkg.main, name).toBeTruthy()
+			}
 
 			const v2File = pkg.exports?.['.']
 			expect(v2File, name).toBeTruthy()

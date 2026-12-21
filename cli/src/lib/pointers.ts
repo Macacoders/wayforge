@@ -5,9 +5,9 @@ import type { ManifestContext } from './context.js'
 import { ensureDir } from './files.js'
 import {
 	ARTIFACT_ROOT,
-	POINTER_CATEGORIES,
 	RUNTIME_POINTER_DIRS,
 	isPointerPath,
+	pointerCategoriesFor,
 	posixPath,
 } from './layout.js'
 import { managedTrackFile, readManagedManifest } from './manifest.js'
@@ -208,7 +208,8 @@ export function ensureRuntimePointers(
 		residuals.push(pointerRoot)
 	}
 
-	for (const category of residuals.length === 0 ? POINTER_CATEGORIES : []) {
+	for (const category of
+		residuals.length === 0 ? pointerCategoriesFor(runtime) : []) {
 		const link = path.join(repo, pointerRoot, category)
 		const managedRel = posixPath(path.relative(repo, link))
 		const relativeTarget = posixPath(
