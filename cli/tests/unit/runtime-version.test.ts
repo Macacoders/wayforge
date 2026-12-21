@@ -54,6 +54,15 @@ describe('detectOpenCodeVersion', () => {
 		expect(result).toEqual({ version: '2.2.5', source: 'binary' })
 	})
 
+	it('parses real `opencode --version` output without a warning', () => {
+		const result = detectOpenCodeVersion({
+			runner: () => 'opencode v2.6.1\n',
+		})
+
+		expect(result).toEqual({ version: 'opencode v2.6.1', source: 'binary' })
+		expect(result.warning).toBeUndefined()
+	})
+
 	it('falls back to process.env when no env is injected', () => {
 		vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '2.2.5')
 		const mocked = vi.mocked(execFileSync)
@@ -147,6 +156,33 @@ describe('assertRuntimeSupported', () => {
 		})
 
 		expect(result).toEqual({ ok: true, version: '2.2.5', source: 'binary' })
+	})
+
+	it('passes with real `opencode --version` output at 2.x without a warning', () => {
+		const result = assertRuntimeSupported('opencode', {
+			runner: () => 'opencode v2.6.1',
+		})
+
+		expect(result).toEqual({
+			ok: true,
+			version: 'opencode v2.6.1',
+			source: 'binary',
+		})
+		expect(result.ok && result.warning).toBeUndefined()
+	})
+
+	it('fails with real `opencode --version` output at 1.x', () => {
+		const result = assertRuntimeSupported('opencode', {
+			runner: () => 'opencode v1.19.6',
+		})
+
+		expect(result.ok).toBe(false)
+		if (!result.ok) {
+			expect(result.message).toContain('OpenCode 2.x is required')
+			expect(result.message).toContain('@opencode/cli')
+			expect(result.message).toContain('opencode v1.19.6')
+			expect(result.message).toContain('WAYFORGE_OPENCODE_VERSION')
+		}
 	})
 
 	it('fails when the binary reports below the minimum', () => {

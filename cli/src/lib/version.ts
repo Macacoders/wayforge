@@ -22,9 +22,12 @@ export function parseSemver(value: string): ParsedVersion | null {
 	}
 }
 
-/** Parse the leading major version from a version string (e.g. `v18.0.0`). */
+/**
+ * Parse the leading major version from a version string (e.g. `v18.0.0` or
+ * `opencode v2.6.1`), tolerating an optional leading command-name token.
+ */
 export function parseMajorVersion(version: string): number | undefined {
-	const match = /^v?(\d+)/.exec(version.trim())
+	const match = /^(?:[A-Za-z][\w-]*\s+)?v?(\d+)/.exec(version.trim())
 	if (!match) return undefined
 	return Number(match[1])
 }
