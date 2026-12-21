@@ -10,19 +10,36 @@ vi.mock('@opencode/plugin', () => ({
 	Plugin: { define: (definition: unknown) => definition },
 }))
 
-vi.mock('../../../base/plugins/ponytail/ponytail-config.js', () => ({
-	getMode: vi.fn(() => 'full'),
-	setMode: vi.fn(),
-	isValidMode: (mode: string) =>
-		['off', 'lite', 'full', 'ultra'].includes(mode),
-}))
+vi.mock(
+	'../../../base/plugins/ponytail/ponytail-config.js',
+	async (importOriginal) => {
+		const actual =
+			await importOriginal<
+				typeof import('../../../base/plugins/ponytail/ponytail-config.js')
+			>()
+		return {
+			getMode: vi.fn(() => 'full'),
+			setMode: vi.fn(),
+			isValidMode: actual.isValidMode,
+		}
+	},
+)
 
-vi.mock('../../../base/plugins/ponytail/ponytail-instructions.js', () => ({
-	HEADING: 'Ponytail Reuse-First Discipline',
-	buildInstructions: vi.fn(
-		(mode: string) => `## Ponytail Reuse-First Discipline (${mode})`,
-	),
-}))
+vi.mock(
+	'../../../base/plugins/ponytail/ponytail-instructions.js',
+	async (importOriginal) => {
+		const actual =
+			await importOriginal<
+				typeof import('../../../base/plugins/ponytail/ponytail-instructions.js')
+			>()
+		return {
+			HEADING: actual.HEADING,
+			buildInstructions: vi.fn(
+				(mode: string) => `## ${actual.HEADING} (${mode})`,
+			),
+		}
+	},
+)
 
 vi.mock('gpt-tokenizer', () => ({
 	encode: (text: string) => text.split(/\s+/).filter(Boolean),
@@ -250,7 +267,9 @@ describe('session-tracker V2 setup with mock context', () => {
 	})
 
 	it('context hook captures the pending agent per session', async () => {
-		const { ctx, hooks, added } = makeTrackerContext([STEP_ENDED('s-agent')])
+		const { ctx, hooks, added } = makeTrackerContext([
+			STEP_ENDED('s-agent'),
+		])
 		await sessionTrackerV2.setup(ctx as never)
 		await hooks.context!({ sessionID: 's-agent', agent: 'build' })
 		const execute = added[0]!.execute as (
@@ -264,7 +283,9 @@ describe('session-tracker V2 setup with mock context', () => {
 	})
 
 	it('execute.after hook counts tool invocations', async () => {
-		const { ctx, hooks, added } = makeTrackerContext([STEP_ENDED('s-tools')])
+		const { ctx, hooks, added } = makeTrackerContext([
+			STEP_ENDED('s-tools'),
+		])
 		await sessionTrackerV2.setup(ctx as never)
 		await hooks['execute.after']!({ sessionID: 's-tools', tool: 'read' })
 		await hooks['execute.after']!({ sessionID: 's-tools', tool: 'read' })
@@ -533,10 +554,16 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		try {
 			const { ctx, added, prompted } = makeCommandsContext(root)
 			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (context: unknown) => Promise<void>
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
 			await execute({
 				sessionID: 's1',
-				prompt: { text: 'extra args', files: ['a.ts'], agents: ['code'] },
+				prompt: {
+					text: 'extra args',
+					files: ['a.ts'],
+					agents: ['code'],
+				},
 				delivery: 'chat',
 			})
 			expect(prompted).toHaveLength(1)
@@ -564,7 +591,9 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		try {
 			const { ctx, added, prompted } = makeCommandsContext(root)
 			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (context: unknown) => Promise<void>
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
 			await execute({
 				sessionID: 's2',
 				prompt: { text: 'appended args' },
@@ -586,11 +615,11 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		try {
 			const { ctx, added, switched, prompted } = makeCommandsContext(root)
 			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (context: unknown) => Promise<void>
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
 			await execute({ sessionID: 's3', prompt: { text: '' } })
-			expect(switched).toEqual([
-				{ sessionID: 's3', agent: 'planner' },
-			])
+			expect(switched).toEqual([{ sessionID: 's3', agent: 'planner' }])
 			expect(prompted).toHaveLength(1)
 		} finally {
 			await cleanupDir(root)
@@ -677,7 +706,12 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 		await v2Plugin.setup(ctx as never)
 		for (const mode of ['lite', 'full', 'ultra', 'off']) {
 			await hooks.prompt!({
-				metadata: { wayforge: { command: 'ponytail', arguments: `${mode} please` } },
+				metadata: {
+					wayforge: {
+						command: 'ponytail',
+						arguments: `${mode} please`,
+					},
+				},
 			})
 			expect(mockedSetMode).toHaveBeenCalledWith(mode)
 		}
@@ -687,7 +721,9 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
 		await hooks.prompt!({
-			metadata: { wayforge: { command: 'ponytail', arguments: 'bogus mode' } },
+			metadata: {
+				wayforge: { command: 'ponytail', arguments: 'bogus mode' },
+			},
 		})
 		await hooks.prompt!({
 			metadata: { wayforge: { command: 'ponytail', arguments: '' } },

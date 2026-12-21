@@ -10,7 +10,6 @@ import {
 	RUNTIME_SHAPES,
 	SKILLS_CONFIG_PATH,
 	configFileFor,
-	pluginEntriesFor,
 	pluginEntry,
 	schemaUrlFor,
 	sourceDirFor,
@@ -40,24 +39,33 @@ export function readFragment(sourceDir: string, subPath: string): string {
 	return normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized
 }
 
-export function buildEnabledProvidersJson(
+function buildEnabledProviderList(
 	selected: Provider[],
 	runtime: Runtime,
-): string {
-	const parts: string[] = []
+): string[] {
+	const providers: string[] = []
 
 	if (runtime === 'opencode') {
-		parts.push('"opencode"')
+		providers.push('opencode')
 	}
 
 	for (const provider of selected) {
 		if (provider === 'free-tier') {
 			continue
 		}
-		parts.push(`"${provider}"`)
+		providers.push(provider)
 	}
 
-	return parts.join(', ')
+	return providers
+}
+
+export function buildEnabledProvidersJson(
+	selected: Provider[],
+	runtime: Runtime,
+): string {
+	return buildEnabledProviderList(selected, runtime)
+		.map((provider) => `"${provider}"`)
+		.join(', ')
 }
 
 export function buildProviderBlockJson(
@@ -189,14 +197,11 @@ const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
 
 /**
  * Plugin entries for the OpenCode V2 default registration (ponytail and
- * wayforge-commands), filtered to exact directory entries. Kilo output still
- * uses the hardcoded `PLUGIN_ENTRY` in the V1 template path.
+ * wayforge-commands). Kilo output still uses the hardcoded `PLUGIN_ENTRY` in
+ * the V1 template path.
  */
 function defaultPluginEntries(): string[] {
-	const entries = new Set(
-		DEFAULT_PLUGIN_NAMES.map((name) => pluginEntry(name)),
-	)
-	return pluginEntriesFor('opencode').filter((entry) => entries.has(entry))
+	return DEFAULT_PLUGIN_NAMES.map((name) => pluginEntry(name))
 }
 
 /** Translate a V1 model fragment into the native V2 `Config.ModelEncoded`. */
@@ -310,9 +315,10 @@ export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 		const keys = RUNTIME_SHAPES[opts.runtime].keys
 		const config = {
 			$schema: schemaUrl,
-			enabled_providers: JSON.parse(
-				`[${buildEnabledProvidersJson(opts.selected, opts.runtime)}]`,
-			) as string[],
+			enabled_providers: buildEnabledProviderList(
+				opts.selected,
+				opts.runtime,
+			),
 			// V2 schema rejects empty strings for `model`/`small_model`, so
 			// free-tier (no defaults) omits them entirely.
 			...(finalModel ? { model: finalModel } : {}),
