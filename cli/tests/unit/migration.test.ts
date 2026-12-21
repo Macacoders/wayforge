@@ -106,8 +106,9 @@ describe('legacy .opencode migration', () => {
 		).toBe(true)
 
 		if (symlinks) {
-			expectPointer(repo, '.opencode/agents', '.agents/agents')
-			expect(manifest).toContain('.opencode/agents')
+			expect(
+				fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+			).toBe(false)
 		}
 	})
 
