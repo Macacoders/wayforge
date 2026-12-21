@@ -1,10 +1,12 @@
+export const HEADING = "Ponytail Reuse-First Discipline";
+
 const INSTRUCTIONS = {
   off: "",
 
   lite:
     "Prefer reuse over new code. Check existing codebase, stdlib, and dependencies before writing. Use `ponytail:` comments when deferring simpler solutions.",
 
-  full: `## Ponytail Reuse-First Discipline (full)
+  full: `## ${HEADING} (full)
 
 Before writing any new code, climb the ladder:
 1. Does this need to exist? (YAGNI) → skip it

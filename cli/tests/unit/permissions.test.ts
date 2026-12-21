@@ -34,6 +34,10 @@ function makeCtx(dryRun = false): ManifestContext {
   return new ManifestContext(dryRun, false, false);
 }
 
+function v2Rule(action: string, resource: string, effect: string): string {
+  return `- action: ${action}\n    resource: "${resource}"\n    effect: ${effect}`;
+}
+
 describe("renderAgentPermissionBlock", () => {
   it("extracts planner permissions", () => {
     const block = renderAgentPermissionBlock("planner", permissionsFile);
@@ -122,10 +126,10 @@ describe("renderAgentV2PermissionBlock", () => {
     ]);
 
     // bash -> shell rename with patterns in file order
-    expect(block).toContain('- action: shell\n    resource: "*"\n    effect: allow');
-    expect(block).toContain('- action: shell\n    resource: "sudo*"\n    effect: deny');
+    expect(block).toContain(v2Rule("shell", "*", "allow"));
+    expect(block).toContain(v2Rule("shell", "sudo*", "deny"));
     expect(block).toContain(
-      '- action: shell\n    resource: "git push --force*"\n    effect: deny',
+      v2Rule("shell", "git push --force*", "deny"),
     );
 
     // external_directory ordering: deny * before /tmp/** allow
@@ -134,16 +138,10 @@ describe("renderAgentV2PermissionBlock", () => {
     );
 
     // task map: deny * first, then allow entries in file order
-    expect(block).toContain('- action: subagent\n    resource: "*"\n    effect: deny');
-    expect(block).toContain(
-      '- action: subagent\n    resource: "research"\n    effect: allow',
-    );
-    expect(block).toContain(
-      '- action: subagent\n    resource: "code"\n    effect: allow',
-    );
-    expect(block).toContain(
-      '- action: subagent\n    resource: "architect"\n    effect: allow',
-    );
+    expect(block).toContain(v2Rule("subagent", "*", "deny"));
+    expect(block).toContain(v2Rule("subagent", "research", "allow"));
+    expect(block).toContain(v2Rule("subagent", "code", "allow"));
+    expect(block).toContain(v2Rule("subagent", "architect", "allow"));
     const subagentIdx = block.indexOf("- action: subagent");
     expect(block.indexOf('resource: "*"')).toBeLessThan(subagentIdx);
     expect(block.indexOf('resource: "research"')).toBeGreaterThan(subagentIdx);
@@ -152,7 +150,7 @@ describe("renderAgentV2PermissionBlock", () => {
   it("renders scalar task as one rule with resource: \"*\" (research)", () => {
     const block = renderAgentV2PermissionBlock("research", permissionsFile);
 
-    expect(block).toContain('- action: subagent\n    resource: "*"\n    effect: deny');
+    expect(block).toContain(v2Rule("subagent", "*", "deny"));
     expect(block).not.toContain('resource: "research"');
     // No question rule when omitted
     expect(block).not.toContain("question");
@@ -166,17 +164,17 @@ describe("renderAgentV2PermissionBlock", () => {
     }
     for (const agent of ["planner", "delivery", "troubleshooter"]) {
       expect(renderAgentV2PermissionBlock(agent, permissionsFile)).toContain(
-        "- action: question\n    resource: \"*\"\n    effect: allow",
+        v2Rule("question", "*", "allow"),
       );
     }
   });
 
   it("renders edit effect per agent", () => {
     expect(renderAgentV2PermissionBlock("code", permissionsFile)).toContain(
-      '- action: edit\n    resource: "*"\n    effect: allow',
+      v2Rule("edit", "*", "allow"),
     );
     expect(renderAgentV2PermissionBlock("architect", permissionsFile)).toContain(
-      '- action: edit\n    resource: "*"\n    effect: deny',
+      v2Rule("edit", "*", "deny"),
     );
   });
 
@@ -198,9 +196,7 @@ describe("renderAgentV2PermissionBlock", () => {
         ["agents:", "  tempagent:", "    edit: ask"].join("\n") + "\n",
       );
       const block = renderAgentV2PermissionBlock("tempagent", agentsYml);
-      expect(block).toContain(
-        '- action: edit\n    resource: "*"\n    effect: ask',
-      );
+      expect(block).toContain(v2Rule("edit", "*", "ask"));
       expect(block).not.toContain("action: read");
       expect(block).not.toContain("action: question");
       expect(block).not.toMatch(/effect:\s*$/m);

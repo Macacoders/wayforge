@@ -5,13 +5,13 @@ import { ensureDir, rm, writeFile } from './files.js'
 import type { Provider, Runtime } from '../types.js'
 import { validateFreeTierRuntime, resolveDefaultModels } from './providers.js'
 import {
-	ARTIFACT_ROOT,
 	LEGACY_ARTIFACT_ROOT,
 	PLUGIN_ENTRY,
 	RUNTIME_SHAPES,
 	SKILLS_CONFIG_PATH,
 	configFileFor,
 	pluginEntriesFor,
+	pluginEntry,
 	schemaUrlFor,
 	sourceDirFor,
 } from './layout.js'
@@ -194,9 +194,7 @@ const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
  */
 function defaultPluginEntries(): string[] {
 	const entries = new Set(
-		DEFAULT_PLUGIN_NAMES.map(
-			(name) => `./${ARTIFACT_ROOT}/plugins/${name}`,
-		),
+		DEFAULT_PLUGIN_NAMES.map((name) => pluginEntry(name)),
 	)
 	return pluginEntriesFor('opencode').filter((entry) => entries.has(entry))
 }

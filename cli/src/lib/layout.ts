@@ -60,7 +60,7 @@ export interface RuntimeShape {
 	minimumOpenCodeMajor?: number
 }
 
-function pluginEntry(name: string, file?: string): string {
+export function pluginEntry(name: string, file?: string): string {
 	return file
 		? `./${ARTIFACT_ROOT}/plugins/${name}/${file}`
 		: `./${ARTIFACT_ROOT}/plugins/${name}`

@@ -53,6 +53,11 @@ function getAgent(session, agent) {
   return record;
 }
 
+function countCommand(sessionID, name) {
+  const session = getSession(sessionID);
+  session.commands.set(name, (session.commands.get(name) || 0) + 1);
+}
+
 function accumulateTokens(session, agent, tokens = {}, cost = 0) {
   const cache = tokens.cache || {};
   const record = getAgent(session, agent);
@@ -240,21 +245,13 @@ export default Plugin.define({
     await ctx.session.hook("prompt", async (event) => {
       const wayforgeCommand = event?.metadata?.wayforge?.command;
       if (event?.sessionID && wayforgeCommand) {
-        const session = getSession(event.sessionID);
-        session.commands.set(
-          wayforgeCommand,
-          (session.commands.get(wayforgeCommand) || 0) + 1,
-        );
+        countCommand(event.sessionID, wayforgeCommand);
         return;
       }
       const text = event?.prompt?.text || "";
       const match = /^\/([^\s/]+)/.exec(text);
       if (event?.sessionID && match) {
-        const session = getSession(event.sessionID);
-        session.commands.set(
-          match[1],
-          (session.commands.get(match[1]) || 0) + 1,
-        );
+        countCommand(event.sessionID, match[1]);
       }
     });
 

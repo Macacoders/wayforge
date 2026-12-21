@@ -18,6 +18,7 @@ vi.mock('../../../base/plugins/ponytail/ponytail-config.js', () => ({
 }))
 
 vi.mock('../../../base/plugins/ponytail/ponytail-instructions.js', () => ({
+	HEADING: 'Ponytail Reuse-First Discipline',
 	buildInstructions: vi.fn(
 		(mode: string) => `## Ponytail Reuse-First Discipline (${mode})`,
 	),
@@ -57,6 +58,28 @@ function makeContext() {
 		},
 	}
 	return { ctx, hooks }
+}
+
+function makeEventSource(events: Array<unknown> = []) {
+	const subscriptions: Array<{ signal?: AbortSignal }> = []
+	const event = {
+		subscribe: (options: { signal?: AbortSignal }) => {
+			subscriptions.push(options)
+			return (async function* () {
+				for (const event of events) {
+					yield event
+				}
+				// Then stays pending until abort.
+			})()
+		},
+	}
+	return { event, subscriptions }
+}
+
+function makeTransform(added: Array<Record<string, unknown>>) {
+	return async (fn: (editor: { add: (t: unknown) => void }) => void) => {
+		fn({ add: (t) => added.push(t as Record<string, unknown>) })
+	}
 }
 
 describe('ponytail V2 setup with mock context', () => {
@@ -126,11 +149,7 @@ describe('token-counter V2 setup with mock context', () => {
 		const ctx = {
 			location: { directory },
 			tool: {
-				transform: async (
-					fn: (editor: { add: (t: unknown) => void }) => void,
-				) => {
-					fn({ add: (t) => added.push(t as Record<string, unknown>) })
-				},
+				transform: makeTransform(added),
 			},
 		}
 		return { ctx, added }
@@ -190,7 +209,7 @@ const STEP_ENDED = (sessionID: string) => ({
 function makeTrackerContext(events: Array<unknown> = []) {
 	const hooks: TrackerRegistry = {}
 	const added: Array<Record<string, unknown>> = []
-	const subscriptions: Array<{ signal?: AbortSignal }> = []
+	const { event, subscriptions } = makeEventSource(events)
 	const ctx = {
 		session: {
 			hook: async (
@@ -201,11 +220,7 @@ function makeTrackerContext(events: Array<unknown> = []) {
 			},
 		},
 		tool: {
-			transform: async (
-				fn: (editor: { add: (t: unknown) => void }) => void,
-			) => {
-				fn({ add: (t) => added.push(t as Record<string, unknown>) })
-			},
+			transform: makeTransform(added),
 			hook: async (
 				name: string,
 				fn: (event: unknown) => Promise<unknown>,
@@ -213,17 +228,7 @@ function makeTrackerContext(events: Array<unknown> = []) {
 				hooks[name as keyof TrackerRegistry] = fn
 			},
 		},
-		event: {
-			subscribe: (options: { signal?: AbortSignal }) => {
-				subscriptions.push(options)
-				return (async function* () {
-					for (const event of events) {
-						yield event
-					}
-					// Then stays pending until abort.
-				})()
-			},
-		},
+		event,
 	}
 	return { ctx, hooks, added, subscriptions }
 }
@@ -308,19 +313,8 @@ describe('session-tracker V2 setup with mock context', () => {
 
 describe('wayforge-update V2 setup with mock context', () => {
 	function makeUpdateContext(events: Array<unknown> = []) {
-		const subscriptions: Array<{ signal?: AbortSignal }> = []
-		const ctx = {
-			event: {
-				subscribe: (options: { signal?: AbortSignal }) => {
-					subscriptions.push(options)
-					return (async function* () {
-						for (const event of events) {
-							yield event
-						}
-					})()
-				},
-			},
-		}
+		const { event, subscriptions } = makeEventSource(events)
+		const ctx = { event }
 		return { ctx, subscriptions }
 	}
 
@@ -499,13 +493,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			...(withTransform
 				? {
 						command: {
-							transform: async (
-								fn: (editor: { add: (c: unknown) => void }) => void,
-							) => {
-								fn({
-									add: (c) => added.push(c as Record<string, unknown>),
-								})
-							},
+							transform: makeTransform(added),
 						},
 					}
 				: {}),
@@ -716,7 +704,7 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 		await hooks.prompt!({ prompt: { text: '/ponytail ultra please' } })
 		expect(mockedSetMode).toHaveBeenCalledWith('ultra')
 		await hooks.prompt!({ prompt: { text: 'just a normal prompt' } })
-		expect(mockedSetMode).not.toHaveBeenCalledTimes(2)
+		expect(mockedSetMode).toHaveBeenCalledTimes(1)
 	})
 })
 

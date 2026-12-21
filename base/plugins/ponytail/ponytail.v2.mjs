@@ -1,13 +1,10 @@
 import { Plugin } from "@opencode/plugin";
-import { getMode, setMode } from "./ponytail-config.js";
-import { buildInstructions } from "./ponytail-instructions.js";
-
-const HEADING = "Ponytail Reuse-First Discipline";
-const MODE_RE = /^(lite|full|ultra|off)\b/;
+import { getMode, isValidMode, setMode } from "./ponytail-config.js";
+import { buildInstructions, HEADING } from "./ponytail-instructions.js";
 
 function applyMode(text) {
-  const match = MODE_RE.exec(text.trim());
-  if (match) setMode(match[1]);
+  const token = text.trim().split(/\s+/)[0];
+  if (isValidMode(token)) setMode(token);
 }
 
 // Hook event shapes per OpenCode 2.x plugin docs:
