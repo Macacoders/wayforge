@@ -139,14 +139,14 @@ Exit codes: `wfg update` exits `0` whether a newer release is available or not, 
 
 ### Optional: update notifier
 
-wayforge ships an opt-in update notifier plugin (`base/plugins/wayforge-update/`) that can show a one-time toast in an OpenCode or Kilo Code session when a newer release exists. It is **disabled by default** and default installs are unchanged: the plugin files are installed to `.agents/plugins/wayforge-update/` but nothing runs until you both register the plugin and enable the gate. The notifier only informs — it never downloads, installs, or updates anything; updating stays with `wfg upgrade`.
+wayforge ships an opt-in update notifier plugin (`base/plugins/wayforge-update/`) that can show a one-time toast per newer release in the OpenCode 2.x TUI or a Kilo Code session. It is **disabled by default** and default installs are unchanged: the plugin files are installed to `.agents/plugins/wayforge-update/` but nothing runs until you both register the plugin and enable the gate. The notifier only informs — it never downloads, installs, or updates anything; updating stays with `wfg upgrade`.
 
 Until installer plugin selection lands (#273), registration is manual. Add the entrypoint for your runtime to the generated config:
 
 - OpenCode 2.x — `opencode.jsonc`: add `./.agents/plugins/wayforge-update` (the directory, not `index.js`) to the `plugins` array; the package exports its V2 server (`index.v2.js`), TUI (`tui.js`), and RPC (`rpc.js`) parts through `exports`
 - Kilo Code — `kilo.jsonc`: add `./.agents/plugins/wayforge-update/kilo.js` to the `plugin` array
 
-OpenCode 2.x uses the plugin's server part (`index.v2.js`) for the gate, cache, and release fetch and its TUI part (`tui.js`, `exports["./tui"]`) for the one-time toast via the `wayforge.update` RPC (`rpc.js`, `exports["./rpc"]`). Toast display requires the TUI part, so headless/CLI-only runs stay silent. Visual toast validated on OpenCode 2.6.1 (2026-12-22, Windows, temp repo, `--standalone`, provider `opencode-go`; cache acked `notifiedVersion: v1.0.2`; ADR-0050/ADR-0051). Kilo Code keeps the V1 toast path (visual toast validation remains human-owned per ADR-0050).
+OpenCode 2.x uses the plugin's server part (`index.v2.js`) for the gate, cache, and release fetch and its TUI part (`tui.js`, `exports["./tui"]`) for the toast via the `wayforge.update` RPC (`rpc.js`, `exports["./rpc"]`); the TUI part checks when the TUI opens and again on each `session.created`, and shows the toast once per version (deduped by durable TUI storage, in-memory state, and the server cache `notifiedVersion` ack). Toast display requires the TUI part, so headless/CLI-only runs stay silent. Visual toast validated on OpenCode 2.6.1 (2026-12-22, Windows, temp repo, `--standalone`, provider `opencode-go`; cache acked `notifiedVersion: v1.0.2`; ADR-0050/ADR-0051). Kilo Code keeps the V1 toast path (visual toast validation remains human-owned per ADR-0050).
 
 Registration alone is not enough. The runtime gate is the affirmative `WAYFORGE_UPDATE_CHECK` flag:
 
@@ -155,7 +155,7 @@ Registration alone is not enough. The runtime gate is the affirmative `WAYFORGE_
 | unset, empty, `0`, `false`, or any other value | disabled (no cache read, no network call, no toast) |
 | `1` or `true` (case-insensitive) | enabled (when the plugin is registered) |
 
-When enabled, the plugin checks the latest GitHub release at most once per 24 hours and, only inside a runtime session (`session.created`), shows the toast once per version. The check runs in the background — the session hook returns before the lookup resolves — so it never blocks or delays the session:
+When enabled, the plugin checks the latest GitHub release at most once per 24 hours per user cache: while the cached `lastChecked` is younger than 24 hours, later checks read the cache without a network request, and a failed lookup still advances `lastChecked`. On OpenCode 2.x, the TUI part checks when the TUI opens and on each `session.created`, and the server part checks on `session.created` to warm the cache; a `/new` session re-evaluates the cached check but neither fetches again within 24 hours nor repeats a toast already shown for the version. Checks run in the background — hooks return before the lookup resolves — so the TUI and session are never blocked. Kilo Code keeps the V1 `session.created` path (one toast per newer version). The toast message is:
 
 ```text
 wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.
