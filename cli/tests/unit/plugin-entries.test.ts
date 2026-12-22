@@ -565,16 +565,24 @@ describe('shipped plugin inventory', () => {
 })
 
 describe('wayforge-commands V2 setup with mock context', () => {
-	const TEMPLATE = [
-		'---',
-		'description: Test command description.',
-		'agent: planner',
-		'---',
-		'',
-		'Run the test command with:',
-		'',
-		'$ARGUMENTS',
-	].join('\n')
+	function makeTemplate(
+		fields: { description?: string; agent?: string; model?: string } = {},
+		body = 'Run $ARGUMENTS',
+	): string {
+		const lines = [
+			'---',
+			`description: ${fields.description ?? 'Test command description.'}`,
+		]
+		if (fields.agent) lines.push(`agent: ${fields.agent}`)
+		if (fields.model) lines.push(`model: ${fields.model}`)
+		lines.push('---', '', body)
+		return lines.join('\n')
+	}
+
+	const TEMPLATE = makeTemplate(
+		{ agent: 'planner' },
+		'Run the test command with:\n\n$ARGUMENTS',
+	)
 
 	async function makeCommandsDir(
 		files: Record<string, string>,
@@ -745,15 +753,10 @@ describe('wayforge-commands V2 setup with mock context', () => {
 	})
 
 	it('parses optional model frontmatter and defaults it to empty', async () => {
-		const withModel = [
-			'---',
-			'description: Model command.',
-			'agent: planner',
-			'model: openai/gpt-6-sol#high',
-			'---',
-			'',
-			'Run $ARGUMENTS',
-		].join('\n')
+		const withModel = makeTemplate({
+			agent: 'planner',
+			model: 'openai/gpt-6-sol#high',
+		})
 		const root = await makeCommandsDir({
 			'model.md': withModel,
 			'plain.md': TEMPLATE,
@@ -771,15 +774,10 @@ describe('wayforge-commands V2 setup with mock context', () => {
 	})
 
 	it('apply explicit command model before agent model and prompt', async () => {
-		const modelTemplate = [
-			'---',
-			'description: Explicit model command.',
-			'agent: delivery',
-			'model: openai/gpt-6-sol#high',
-			'---',
-			'',
-			'Run $ARGUMENTS',
-		].join('\n')
+		const modelTemplate = makeTemplate({
+			agent: 'delivery',
+			model: 'openai/gpt-6-sol#high',
+		})
 		const root = await makeCommandsDir({ 'model.md': modelTemplate })
 		const { ctx, added, switched, modelSwitched, agentGets, prompted, order } =
 			makeCommandsContext(root)
@@ -820,14 +818,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 	})
 
 	it('apply explicit model without agent before prompt', async () => {
-		const modelOnly = [
-			'---',
-			'description: Model only command.',
-			'model: openai/gpt-6-sol',
-			'---',
-			'',
-			'Run $ARGUMENTS',
-		].join('\n')
+		const modelOnly = makeTemplate({ model: 'openai/gpt-6-sol' })
 		const root = await makeCommandsDir({ 'model-only.md': modelOnly })
 		const { ctx, added, switched, modelSwitched, agentGets, prompted, order } =
 			makeCommandsContext(root)
@@ -847,7 +838,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 	})
 
 	it('apply the command agent configured model when no model frontmatter', async () => {
-		const deliveryTemplate = TEMPLATE.replace('agent: planner', 'agent: delivery')
+		const deliveryTemplate = makeTemplate({ agent: 'delivery' })
 		const root = await makeCommandsDir({ 'alpha.md': deliveryTemplate })
 		const { ctx, added, switched, modelSwitched, agentGets, prompted } =
 			makeCommandsContext(root)
@@ -884,15 +875,10 @@ describe('wayforge-commands V2 setup with mock context', () => {
 	})
 
 	it('does not fall back to the agent model for invalid command model', async () => {
-		const badModel = [
-			'---',
-			'description: Bad model command.',
-			'agent: delivery',
-			'model: invalid-model',
-			'---',
-			'',
-			'Run $ARGUMENTS',
-		].join('\n')
+		const badModel = makeTemplate({
+			agent: 'delivery',
+			model: 'invalid-model',
+		})
 		const root = await makeCommandsDir({ 'bad.md': badModel })
 		const { ctx, added, modelSwitched, agentGets, prompted } =
 			makeCommandsContext(root)
@@ -908,45 +894,22 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		expect(prompted).toHaveLength(1)
 	})
 
-	it.each([
-		[
-			'data-wrapped object',
-			{ data: { model: { providerID: 'openai', id: 'gpt-6-luna' } } },
-			{ providerID: 'openai', id: 'gpt-6-luna' },
-		],
-		[
-			'direct object',
-			{ model: { providerID: 'openai', id: 'gpt-6-luna' } },
-			{ providerID: 'openai', id: 'gpt-6-luna' },
-		],
-		[
-			'string',
-			{ data: { model: 'openai/gpt-6-luna#low' } },
-			{ providerID: 'openai', id: 'gpt-6-luna', variant: 'low' },
-		],
-	])('resolves agent model from %s result', async (_label, getResult, expectedModel) => {
+	it('ignores invalid agent model objects', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		const { ctx, added, modelSwitched, prompted } = makeCommandsContext(root)
-		ctx.agent.get = (async () => getResult) as never
+		const { ctx, added, modelSwitched, prompted } =
+			makeCommandsContext(root)
+		ctx.agent.get = async () => ({
+			data: { model: { providerID: '', id: '' } },
+		})
 		await wayforgeCommandsV2.setup(ctx as never)
 		const execute = added[0]!.execute as (context: unknown) => Promise<void>
-		await execute({ sessionID: 's-agent-shape', prompt: { text: 'x' } })
-		expect(modelSwitched).toEqual([
-			{ sessionID: 's-agent-shape', model: expectedModel },
-		])
+		await execute({ sessionID: 's-empty-model', prompt: { text: 'x' } })
+		expect(modelSwitched).toHaveLength(0)
 		expect(prompted).toHaveLength(1)
 	})
 
 	it('skips model switching when switchModel is unavailable or agent API is absent', async () => {
-		const modelOnly = [
-			'---',
-			'description: Model only.',
-			'model: openai/gpt-6-sol',
-			'---',
-			'',
-			'Run',
-		].join('\n')
-		const root = await makeCommandsDir({ 'model-only.md': modelOnly })
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
 		const first = makeCommandsContext(root)
 		first.ctx.session.switchModel = undefined as never
 		await wayforgeCommandsV2.setup(first.ctx as never)
@@ -956,11 +919,11 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		await expect(
 			executeFirst({ sessionID: 's-no-switch-model', prompt: { text: '' } }),
 		).resolves.toBeUndefined()
+		expect(first.agentGets).toHaveLength(0)
 		expect(first.modelSwitched).toHaveLength(0)
 		expect(first.prompted).toHaveLength(1)
 
-		const secondRoot = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		const second = makeCommandsContext(secondRoot)
+		const second = makeCommandsContext(root)
 		;(second.ctx as Record<string, unknown>).agent = undefined
 		await wayforgeCommandsV2.setup(second.ctx as never)
 		const executeSecond = second.added[0]!.execute as (

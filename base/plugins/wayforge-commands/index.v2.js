@@ -78,34 +78,21 @@ export function parseTemplate(file) {
  */
 export function parseModelRef(value) {
   if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const hash = trimmed.indexOf("#");
-  const base = hash === -1 ? trimmed : trimmed.slice(0, hash);
-  const variant = hash === -1 ? undefined : trimmed.slice(hash + 1);
-  if (hash !== -1 && (!variant || variant.includes("#"))) return null;
-  const slash = base.indexOf("/");
-  if (slash <= 0 || slash === base.length - 1) return null;
-  const providerID = base.slice(0, slash);
-  const id = base.slice(slash + 1);
-  if (providerID.includes("/") || id.includes("#")) return null;
-  const ref = { providerID, id };
-  if (variant) ref.variant = variant;
-  return ref;
+  const match = /^([^/#]+)\/([^#]+?)(?:#([^#]+))?$/.exec(value.trim());
+  if (!match) return null;
+  const [, providerID, id, variant] = match;
+  return variant ? { providerID, id, variant } : { providerID, id };
 }
 
-/** Normalize an agent's resolved model (object or string) to Model.Ref. */
+/** Normalize an agent's configured model to Model.Ref. */
 function normalizeAgentModel(model) {
-  if (typeof model === "string") return parseModelRef(model);
   if (!model || typeof model !== "object") return null;
-  const providerID = model.providerID;
-  const id = model.id ?? model.model;
-  if (typeof providerID !== "string" || typeof id !== "string") return null;
-  const ref = { providerID, id };
-  if (typeof model.variant === "string" && model.variant) {
-    ref.variant = model.variant;
-  }
-  return ref;
+  const { providerID, id, variant } = model;
+  if (typeof providerID !== "string" || !providerID) return null;
+  if (typeof id !== "string" || !id) return null;
+  return typeof variant === "string" && variant
+    ? { providerID, id, variant }
+    : { providerID, id };
 }
 
 /**
@@ -114,13 +101,12 @@ function normalizeAgentModel(model) {
  * of the command's `agent:`, otherwise null (keep the current session model).
  */
 async function resolveCommandModel(ctx, template) {
-  const explicit = typeof template.model === "string" ? template.model.trim() : "";
+  const explicit = template.model.trim();
   if (explicit) return parseModelRef(explicit);
   if (!template.agent || typeof ctx?.agent?.get !== "function") return null;
   try {
     const result = await ctx.agent.get({ agentID: template.agent });
-    const agent = result?.data ?? result;
-    return normalizeAgentModel(agent?.model);
+    return normalizeAgentModel(result?.data?.model);
   } catch {
     return null;
   }
@@ -147,13 +133,17 @@ async function executeCommand(ctx, template, context) {
       text = template.body;
     }
 
-    const model = sessionID ? await resolveCommandModel(ctx, template) : null;
+    const canSwitchModel =
+      sessionID && typeof ctx?.session?.switchModel === "function";
+    const model = canSwitchModel
+      ? await resolveCommandModel(ctx, template)
+      : null;
 
     if (template.agent && sessionID && ctx?.session?.switchAgent) {
       await ctx.session.switchAgent({ sessionID, agent: template.agent });
     }
 
-    if (sessionID && model && ctx?.session?.switchModel) {
+    if (model) {
       await ctx.session.switchModel({ sessionID, model });
     }
 
