@@ -157,6 +157,31 @@ describe('ponytail V2 setup with mock context', () => {
 		await hooks.prompt!({ prompt: { text: '/ponytail bogus' } })
 		expect(getMode()).toBe('full')
 	})
+
+	it('ignores non-string metadata arguments and bare /ponytailx prompts', async () => {
+		const { ctx, hooks } = makeContext()
+		await v2Plugin.setup(ctx as never)
+		await hooks.prompt!({
+			metadata: { wayforge: { command: 'ponytail', arguments: 123 } },
+		})
+		expect(getMode()).toBe('full')
+		await hooks.prompt!({ prompt: { text: '/ponytailx ultra' } })
+		expect(getMode()).toBe('full')
+		await hooks.prompt!({ prompt: { text: '/ponytail' } })
+		expect(getMode()).toBe('full')
+	})
+
+	it('context hook tolerates a system part without text', async () => {
+		const { ctx, hooks } = makeContext()
+		await v2Plugin.setup(ctx as never)
+		const event = { system: [{ type: 'text' }] }
+
+		await hooks.context!(event)
+		expect(event.system).toHaveLength(2)
+		expect((event.system[1] as { text: string }).text).toContain(
+			'Ponytail Reuse-First Discipline',
+		)
+	})
 })
 
 const TOKEN_COUNTER_DIR = path.resolve(
@@ -204,6 +229,22 @@ describe('token-counter V2 setup with mock context', () => {
 		const result = await execute({ paths: ['package.json'] })
 		expect(result.content).toContain('package.json')
 		expect(result.content).toContain('Encoding: cl100k_base')
+	})
+
+	it('execute reports only the encoding header when no supported files match', async () => {
+		const root = await mkdtemp(path.join(os.tmpdir(), 'wayforge-tok-'))
+		try {
+			await writeFile(path.join(root, 'image.png'), 'binary', 'utf8')
+			const { ctx, added } = makeToolContext(root)
+			await tokenCounterV2.setup(ctx as never)
+			const execute = added[0]!.execute as (
+				input: unknown,
+			) => Promise<{ content: string }>
+			const result = await execute({ paths: ['image.png'] })
+			expect(result.content).toBe('Encoding: cl100k_base')
+		} finally {
+			await rm(root, { recursive: true, force: true })
+		}
 	})
 })
 
@@ -333,6 +374,67 @@ describe('session-tracker V2 setup with mock context', () => {
 		expect(subscriptions[0]!.signal?.aborted).toBe(false)
 		cleanup!()
 		expect(subscriptions[0]!.signal?.aborted).toBe(true)
+	})
+
+	it('token_summary on a fresh session reports no usage', async () => {
+		const { ctx, added } = makeTrackerContext()
+		await sessionTrackerV2.setup(ctx as never)
+		const execute = added[0]!.execute as (
+			input: unknown,
+			context: { sessionID: string },
+		) => Promise<{ content: string }>
+		const result = await execute({}, { sessionID: 's-fresh' })
+		expect(result.content).toContain(
+			'No token usage recorded for this session.',
+		)
+	})
+
+	it('accumulates step.ended tokens with reasoning, cache, and cost', async () => {
+		const { ctx, added } = makeTrackerContext([
+			{
+				type: 'session.step.ended',
+				data: {
+					sessionID: 's-accum',
+					tokens: {
+						input: 10,
+						output: 5,
+						reasoning: 2,
+						cache: { read: 3, write: 1 },
+					},
+					cost: 0.5,
+				},
+			},
+		])
+		await sessionTrackerV2.setup(ctx as never)
+		const execute = added[0]!.execute as (
+			input: unknown,
+			context: { sessionID: string },
+		) => Promise<{ content: string }>
+		await vi.waitFor(async () => {
+			const result = await execute({}, { sessionID: 's-accum' })
+			expect(result.content).toContain('unknown')
+			expect(result.content).toContain('21')
+			expect(result.content).toContain('4 (3 read / 1 write)')
+			expect(result.content).toMatch(/Estimated cost:\*\* \$0[.,]500000/)
+		})
+	})
+
+	it('ignores events without sessionID and unknown event types', async () => {
+		const { ctx, added } = makeTrackerContext([
+			{ type: 'session.step.ended', data: { tokens: { input: 10 } } },
+			{ type: 'message.updated', data: { sessionID: 's-nope' } },
+		])
+		await sessionTrackerV2.setup(ctx as never)
+		const execute = added[0]!.execute as (
+			input: unknown,
+			context: { sessionID: string },
+		) => Promise<{ content: string }>
+		await vi.waitFor(async () => {
+			const result = await execute({}, { sessionID: 's-nope' })
+			expect(result.content).toContain(
+				'No token usage recorded for this session.',
+			)
+		})
 	})
 })
 
@@ -669,6 +771,195 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			).resolves.toEqual({})
 			expect(added).toHaveLength(1)
 			expect(added[0]!.name).toBe('good')
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('handles CRLF templates without leaking carriage returns', async () => {
+		const root = await makeCommandsDir({
+			'crlf.md': TEMPLATE.replace(/\n/g, '\r\n'),
+		})
+		try {
+			const { ctx, added, prompted } = makeCommandsContext(root)
+			await wayforgeCommandsV2.setup(ctx as never)
+			expect(added).toHaveLength(1)
+			expect(added[0]!.description).not.toContain('\r')
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
+			await execute({
+				sessionID: 's-crlf',
+				prompt: { text: 'args here' },
+			})
+			const submitted = prompted[0]!
+			expect(submitted.text).not.toContain('\r')
+			expect(submitted.text).toContain('Run the test command with:')
+			expect(submitted.text).toContain('args here')
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('skips templates with missing or empty description and unclosed frontmatter', async () => {
+		const root = await makeCommandsDir({
+			'good.md': TEMPLATE,
+			'nodesc.md': '---\nagent: planner\n---\n\nBody text.\n',
+			'emptydesc.md': '---\ndescription:\n---\n\nBody text.\n',
+			'unclosed.md': '---\ndescription: never closed\n\nBody text.\n',
+		})
+		try {
+			const { ctx, added } = makeCommandsContext(root)
+			await expect(
+				wayforgeCommandsV2.setup(ctx as never),
+			).resolves.toEqual({})
+			expect(added).toHaveLength(1)
+			expect(added[0]!.name).toBe('good')
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('replaces every $ARGUMENTS placeholder', async () => {
+		const multi = [
+			'---',
+			'description: Multi placeholder.',
+			'---',
+			'',
+			'First $ARGUMENTS then $ARGUMENTS',
+		].join('\n')
+		const root = await makeCommandsDir({ 'multi.md': multi })
+		try {
+			const { ctx, added, prompted } = makeCommandsContext(root)
+			await wayforgeCommandsV2.setup(ctx as never)
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
+			await execute({ sessionID: 's-multi', prompt: { text: 'abc' } })
+			expect(prompted[0]!.text).toBe('First abc then abc')
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('submits the body unchanged when args are whitespace-only and there is no placeholder', async () => {
+		const plain = [
+			'---',
+			'description: Plain body.',
+			'---',
+			'',
+			'Plain body',
+		].join('\n')
+		const root = await makeCommandsDir({ 'plain.md': plain })
+		try {
+			const { ctx, added, prompted } = makeCommandsContext(root)
+			await wayforgeCommandsV2.setup(ctx as never)
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
+			await execute({ sessionID: 's-plain', prompt: { text: '   ' } })
+			expect(prompted[0]!.text).toBe('Plain body')
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('does not switch the agent when frontmatter has no agent:', async () => {
+		const noAgent = [
+			'---',
+			'description: No agent declared.',
+			'---',
+			'',
+			'Body $ARGUMENTS',
+		].join('\n')
+		const root = await makeCommandsDir({ 'noagent.md': noAgent })
+		try {
+			const { ctx, added, switched, prompted } = makeCommandsContext(root)
+			await wayforgeCommandsV2.setup(ctx as never)
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
+			await execute({ sessionID: 's-noagent', prompt: { text: 'x' } })
+			expect(switched).toHaveLength(0)
+			expect(prompted).toHaveLength(1)
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('execute is non-fatal when session.prompt throws', async () => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		try {
+			const { ctx, added } = makeCommandsContext(root)
+			ctx.session.prompt = async () => {
+				throw new Error('prompt boom')
+			}
+			await wayforgeCommandsV2.setup(ctx as never)
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
+			await expect(
+				execute({ sessionID: 's-throw', prompt: { text: 'x' } }),
+			).resolves.toBeUndefined()
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('execute is non-fatal when session.switchAgent throws and skips the prompt', async () => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		try {
+			const { ctx, added, prompted } = makeCommandsContext(root)
+			ctx.session.switchAgent = async () => {
+				throw new Error('switch boom')
+			}
+			await wayforgeCommandsV2.setup(ctx as never)
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
+			await expect(
+				execute({ sessionID: 's-switch-throw', prompt: { text: 'x' } }),
+			).resolves.toBeUndefined()
+			expect(prompted).toHaveLength(0)
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('setup is non-fatal when ctx.command.transform throws', async () => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		try {
+			const ctx = {
+				location: { directory: root },
+				command: {
+					transform: async () => {
+						throw new Error('transform boom')
+					},
+				},
+				session: {
+					switchAgent: async () => {},
+					prompt: async () => {},
+				},
+			}
+			await expect(
+				wayforgeCommandsV2.setup(ctx as never),
+			).resolves.toEqual({})
+		} finally {
+			await cleanupDir(root)
+		}
+	})
+
+	it('execute does nothing without a sessionID', async () => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		try {
+			const { ctx, added, switched, prompted } = makeCommandsContext(root)
+			await wayforgeCommandsV2.setup(ctx as never)
+			const execute = added[0]!.execute as (
+				context: unknown,
+			) => Promise<void>
+			await execute({ prompt: { text: 'x' } })
+			expect(switched).toHaveLength(0)
+			expect(prompted).toHaveLength(0)
 		} finally {
 			await cleanupDir(root)
 		}

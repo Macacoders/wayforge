@@ -136,9 +136,9 @@ describe('install v2 runtime integration', () => {
 		expect(fs.pathExistsSync(path.join(repo, '.agents', 'commands'))).toBe(
 			true,
 		)
-		expect(fs.pathExistsSync(path.join(repo, '.opencode', 'commands'))).toBe(
-			false,
-		)
+		expect(
+			fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+		).toBe(false)
 		expect(fs.pathExistsSync(path.join(repo, '.agents', 'skills'))).toBe(
 			true,
 		)
@@ -247,9 +247,9 @@ describe('install v2 runtime integration', () => {
 			true,
 		)
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
-		expect(fs.pathExistsSync(path.join(repo, '.opencode', 'commands'))).toBe(
-			false,
-		)
+		expect(
+			fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+		).toBe(false)
 		expect(
 			fs.pathExistsSync(
 				path.join(repo, '.opencode', 'plugins', 'ponytail'),
@@ -364,9 +364,9 @@ describe('install v2 runtime integration', () => {
 			expect(content).not.toMatch(/^permissions:/m)
 		}
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
-		expect(fs.pathExistsSync(path.join(repo, '.opencode', 'commands'))).toBe(
-			false,
-		)
+		expect(
+			fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+		).toBe(false)
 		expectPointer(repo, '.kilo/agents', '.agents/agents')
 		expectPointer(repo, '.kilo/commands', '.agents/commands')
 	})
@@ -383,10 +383,14 @@ describe('install v2 runtime integration', () => {
 
 			expect(
 				logs.some((line) =>
-					line.includes('removed retired pointer: .opencode/commands'),
+					line.includes(
+						'removed retired pointer: .opencode/commands',
+					),
 				),
 			).toBe(true)
-			expect(readManagedManifest(repo)).not.toContain('.opencode/commands')
+			expect(readManagedManifest(repo)).not.toContain(
+				'.opencode/commands',
+			)
 			expect(
 				fs.pathExistsSync(path.join(repo, '.agents', 'commands')),
 			).toBe(true)
@@ -430,6 +434,107 @@ describe('install v2 runtime integration', () => {
 			expect(
 				fs.readFileSync(path.join(repo, 'opencode.jsonc'), 'utf8'),
 			).toBe(configBefore)
+		},
+	)
+
+	it('preserves an unmanaged real .opencode/commands directory and reports it as residual', async () => {
+		await doInstall(installOptions(repo, 'opencode'))
+		fs.mkdirpSync(path.join(repo, '.opencode', 'commands'))
+		fs.writeFileSync(
+			path.join(repo, '.opencode', 'commands', 'custom.md'),
+			'# user command\n',
+		)
+		fs.appendFileSync(
+			path.join(repo, '.wayforge-managed'),
+			'- .opencode/commands\n',
+		)
+		const logs = captureLogs()
+
+		await doInstall(installOptions(repo, 'opencode'))
+
+		expect(
+			fs.readFileSync(
+				path.join(repo, '.opencode', 'commands', 'custom.md'),
+				'utf8',
+			),
+		).toBe('# user command\n')
+		expect(
+			logs.some((line) =>
+				line.includes(
+					'legacy .opencode content is not managed by wayforge',
+				),
+			),
+		).toBe(true)
+		expect(
+			logs.some((line) =>
+				line.includes('  - .opencode/commands/custom.md'),
+			),
+		).toBe(true)
+		expect(
+			logs.some((line) =>
+				line.includes('removed retired pointer: .opencode/commands'),
+			),
+		).toBe(false)
+	})
+
+	it.skipIf(!symlinks)(
+		'leaves a wrong-target .opencode/commands symlink untouched',
+		async () => {
+			await doInstall(installOptions(repo, 'opencode'))
+			fs.mkdirpSync(path.join(repo, 'custom-commands'))
+			fs.writeFileSync(
+				path.join(repo, 'custom-commands', 'custom.md'),
+				'# user command\n',
+			)
+			fs.mkdirpSync(path.join(repo, '.opencode'))
+			fs.symlinkSync(
+				path.join('..', 'custom-commands'),
+				path.join(repo, '.opencode', 'commands'),
+				'dir',
+			)
+			fs.appendFileSync(
+				path.join(repo, '.wayforge-managed'),
+				'- .opencode/commands\n',
+			)
+			const logs = captureLogs()
+
+			await doInstall(installOptions(repo, 'opencode'))
+
+			expect(
+				fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+			).toBe(true)
+			expect(
+				fs.readFileSync(
+					path.join(repo, '.opencode', 'commands', 'custom.md'),
+					'utf8',
+				),
+			).toBe('# user command\n')
+			expect(
+				logs.some((line) => line.includes('removed retired pointer')),
+			).toBe(false)
+		},
+	)
+
+	it.skipIf(!symlinks)(
+		'leaves an untracked correct-target .opencode/commands symlink untouched',
+		async () => {
+			await doInstall(installOptions(repo, 'opencode'))
+			fs.mkdirpSync(path.join(repo, '.opencode'))
+			fs.symlinkSync(
+				path.join('..', '.agents', 'commands'),
+				path.join(repo, '.opencode', 'commands'),
+				'dir',
+			)
+			const logs = captureLogs()
+
+			await doInstall(installOptions(repo, 'opencode'))
+
+			expect(
+				fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+			).toBe(true)
+			expect(
+				logs.some((line) => line.includes('removed retired pointer')),
+			).toBe(false)
 		},
 	)
 
