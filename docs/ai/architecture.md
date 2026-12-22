@@ -40,7 +40,7 @@ The installer surface is a TypeScript CLI under `cli/src/`, distributed as a pre
 
 Reusable versioned source lives in this repository under `base/`. `base/{agents,commands,skills,plugins}` are installed content; `base/{config,permissions}` are generation inputs that are read and never installed.
 
-Agent permissions are centrally maintained in `base/permissions/agents.yml`. The installer renders those permissions into installed `.agents/agents/*.md` frontmatter because OpenCode consumes native agent metadata and does not natively import shared permission fragments from secondary files. Each shared agent file carries BOTH `permission:` (V1 map, consumed by Kilo) and `permissions:` (ordered V2 rule list, consumed by OpenCode), both rendered from `base/permissions/agents.yml`; `temperature` was removed from `code` (V2 schema rejects it, ADR-0051). The Claude projection still uses `parseAgentPermissions` and carries no permission fields (ADR-0048).
+Agent permissions are centrally maintained in `base/permissions/agents.yml`. The installer renders those permissions into installed `.agents/agents/*.md` frontmatter because OpenCode consumes native agent metadata and does not natively import shared permission fragments from secondary files. Each shared agent file carries only the V1 `permission:` map, rendered from `base/permissions/agents.yml`: Kilo consumes it directly, and OpenCode 2.x translates it into equivalent V2 rules (ADR-0051, amended 2026-12-22); no per-runtime materialization. `temperature` was removed from `code` (V2 schema rejects it, ADR-0051). The Claude projection still uses `parseAgentPermissions` and carries no permission fields (ADR-0048).
 
 Target projects receive one canonical installed tree plus runtime indirection:
 

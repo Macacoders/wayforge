@@ -6,7 +6,7 @@ Scope: wayforge installs content once into `.agents/`. OpenCode and Kilo Code re
 
 | Artifact | OpenCode 2.6.1 | Kilo Code 7.8.17 | Pi | Claude Code |
 | --- | --- | --- | --- | --- |
-| Agents | pending — automated install/schema/unit validation green (28 files, 648 passed / 13 skipped); OpenCode 2.6.1 runtime smoke not yet run. Agents carry dual `permission:`/`permissions:` frontmatter (ADR-0051) | pending — re-check required for the dual `permissions:` frontmatter (Kilo 7.8.17/7.9.0, V1 output unchanged; automated install/tests green); the 2026-10-28 V1 agent-list check is historical | n/a — Pi does not load OpenCode agent definitions | pending — 6 agents generated in `.claude/agents` (automated CLI smoke); no Claude Code session run yet |
+| Agents | pending — automated install/schema/unit validation green (28 files, 648 passed / 13 skipped); OpenCode 2.6.1 runtime smoke not yet run. Agents carry the single V1 `permission:` frontmatter (ADR-0051, amended 2026-12-22) | pending — re-check required for the single `permission:` frontmatter (Kilo 7.8.17/7.9.0, V1 output unchanged; automated install/tests green); the new check is the `openai-compatible` smoke (no `options.permissions` in `kilo debug config`, model request succeeds); the 2026-10-28 V1 agent-list check is historical | n/a — Pi does not load OpenCode agent definitions | pending — 6 agents generated in `.claude/agents` (automated CLI smoke); no Claude Code session run yet |
 | Commands | pending — automated install/schema/unit validation green (28 files, 648 passed / 13 skipped); OpenCode 2.6.1 runtime smoke not yet run | verified - 2026-10-28 post-fix Windows check; debug config showed wayforge command entries including intent and load-plan | n/a — Pi does not load OpenCode command definitions | pending — 6 command-only files generated in `.claude/commands` plus 9 colliding names as skills (automated CLI smoke); no Claude Code session run yet |
 | Skills | pending — automated install/schema/unit validation green (28 files, 648 passed / 13 skipped); OpenCode 2.6.1 runtime smoke not yet run. Skills now come from the generated config's `skills` array (ADR-0051) | verified - 2026-10-28 post-fix Windows check; debug skill resolved wayforge skills from .agents/skills (`skills.paths` shape unchanged) | pending - Pi 0.73.1 package documentation confirms .agents/skills/**/SKILL.md auto-discovery, but no active session was run; explicit maintainer waiver still required | pending — 9 colliding skills generated, 4 skill-only entries linked (junction fallback observed on Windows); no Claude Code session run yet |
 | Memory | pending — the installer path (managed `AGENTS.md`) is covered by automated validation, but runtime `AGENTS.md` loading was not exercised on OpenCode 2.6.1 | pending — same: installer path covered, runtime `AGENTS.md` loading not exercised in this matrix | n/a — Pi AGENTS.md loading not in scope | pending — `CLAUDE.md` generated with `@AGENTS.md` (automated CLI smoke); `/memory` not exercised in a session |
@@ -118,17 +118,20 @@ Checklist: `/agents` lists the six agents; `/skills` lists the wayforge skills a
 
 Record the Claude Code version, host, link mechanism, and observed output here before changing the Claude column from `pending` to `verified`.
 
-### 2026-12-17 OpenCode 2.6.1 and Kilo dual-frontmatter re-check (pending)
+### 2026-12-17 OpenCode 2.6.1 and Kilo single-frontmatter re-check (pending)
 
 Issue #226 (Plan B, ADR-0051) retargeted `--runtime opencode` at OpenCode 2.x:
 native V2 config keys (`agents`/`providers`/`plugins`/`permissions` + `skills`
-array), directory plugin entries, dual `permission:`/`permissions:` agent
-frontmatter, and V2 plugin entrypoints. Automated validation is green (full
+array), directory plugin entries, the single V1 `permission:` agent frontmatter
+(amended 2026-12-22 by
+`docs/ai/plans/2026-12-22_014758-issue-279-single-permission-frontmatter.md`;
+OpenCode 2.6.1 translates it into equivalent V2 rules), and V2 plugin
+entrypoints. Automated validation is green (full
 `npx vitest run`: 28 files, 648 passed / 13 skipped; typecheck, ESLint,
 Prettier clean), but **no OpenCode 2.6.1 runtime smoke has been run** and no
 OpenCode 2.6.1 row is claimed as verified. The Kilo Code 7.8.17/7.9.0 re-check
-of the dual frontmatter and V1 plugin entrypoints is also pending (automated
-install/tests green; the Kilo human check has not run).
+of the single `permission:` frontmatter and V1 plugin entrypoints is also
+pending (automated install/tests green; the Kilo human check has not run).
 
 Historical evidence (OpenCode 1.x — **no longer supported**; `--runtime
 opencode` now fails before mutation on OpenCode 1.x): the 2026-10-26 scratch
@@ -136,15 +139,17 @@ installs, the 2026-10-27 post-fix Linux smoke at `3d5d3be` (OpenCode 1.18.35),
 and the OpenCode half of the 2026-10-28 Windows smoke were recorded against
 OpenCode 1.18.35 and remain valid only as historical records of the V1 shape.
 The Kilo 7.8.17 half of the 2026-10-28 Windows smoke is likewise historical
-for the new dual-frontmatter/plugin-entrypoint surface.
+for the new single-frontmatter/plugin-entrypoint surface.
 
 Human checks outstanding (protocol in
 [ADR-0051](ai/decisions/ADR-0051-opencode-v2-runtime-shape.md)): OpenCode
 2.6.1 agent list, skill resolution via the `skills` array, `plugins` directory
-entry loading ponytail, `permissions` frontmatter accepted (V1 `permission`
-deprecation warning observed), free-tier default-model behavior without
-top-level `model`/`small_model`, wayforge-update V2 registration with no toast,
-and stale V1-shaped config regeneration; Kilo 7.8.17/7.9.0 agent list with dual
-frontmatter (unknown `permissions` key ignored) and V1 plugin entrypoints.
+entry loading ponytail, single `permission:` frontmatter resolving the
+expected permission rules through the legacy translation, free-tier
+default-model behavior without top-level `model`/`small_model`,
+wayforge-update V2 registration with no toast, and stale V1-shaped config
+regeneration; Kilo 7.8.17/7.9.0 agent list with the single `permission:`
+frontmatter, the `openai-compatible` smoke (no `options.permissions` in
+`kilo debug config`, model request succeeds), and V1 plugin entrypoints.
 Record results here and in the month log before flipping the OpenCode/Kilo
 rows to `verified`.

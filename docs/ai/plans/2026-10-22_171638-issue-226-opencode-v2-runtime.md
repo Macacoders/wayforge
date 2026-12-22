@@ -16,6 +16,8 @@ required_gates:
 
 **Fix plan follow-up (2026-12-21):** the three validation findings are addressed by the fix plan `docs/ai/plans/2026-12-21_194700-issue-279-opencode-v2-validation-fixes.md` (Tasks 1-3: version parsing, V2 command ownership/ponytail/session-tracker, install wiring). Point 4 (`token-counter`/`gpt-tokenizer`) is deferred to #273. Human runtime revalidation remains pending; this plan stays `status: in-progress` with `task: 7/7` (Plan B not completed).
 
+**Follow-up (2026-12-22):** the D2 escalation trigger fired — the human Kilo `openai-compatible` check failed (`Unrecognized request argument supplied: permissions`; Kilo forwarded the unknown `permissions:` frontmatter key to the provider as `options.permissions`). D2 (dual frontmatter) is superseded by D1 of `docs/ai/plans/2026-12-22_014758-issue-279-single-permission-frontmatter.md`: shared agents now carry only the V1 `permission:` map, which OpenCode 2.6.1 translates into equivalent V2 rules. Historical task narratives above are unchanged.
+
 **Tracking:** GitHub issue #279, child of #226. Re-planned 2026-12-17 from `develop` at `b502290` after Plan A (#278) merged. This document supersedes the deferred outline at the same path on branch `feature/issue-279-opencode-v2-migration` (commit `fd3a586`); replace that branch's outline with this file when continuing.
 
 **Goal:** Make `--runtime opencode` emit native OpenCode 2.x configuration and plugin entrypoints into the post-#227 `.agents/` layout, while `--runtime kilocode` keeps emitting the V1-shaped artifacts Kilo Code 1.x accepts and `--runtime claude` stays unchanged. The Plan A OpenCode 2.x preflight already rejects an unsupported OpenCode major before mutation.
