@@ -17,6 +17,7 @@ import {
 	sourceDir,
 	symlinks,
 } from '../helpers/install.js'
+import { parseGeneratedConfig } from '../helpers/schema.js'
 
 describe('legacy layout translation', () => {
 	it('maps legacy managed paths onto canonical destinations and sources', () => {
@@ -223,7 +224,7 @@ describe('legacy .opencode migration', () => {
 		}
 
 		const config = fs.readFileSync(configPath, 'utf8')
-		const parsed = JSON.parse(config.slice(config.indexOf('{')))
+		const parsed = parseGeneratedConfig(config) as Record<string, unknown>
 		expect(parsed.plugins).toEqual([
 			'./.agents/plugins/ponytail',
 			'./.agents/plugins/wayforge-commands',
@@ -271,7 +272,7 @@ describe('legacy .opencode migration', () => {
 					'"skills": { "paths": ["./.agents/skills"] }',
 				)
 			} else {
-				const parsed = JSON.parse(config.slice(config.indexOf('{')))
+				const parsed = parseGeneratedConfig(config) as Record<string, unknown>
 				expect(parsed.plugins).toEqual([
 					'./.agents/plugins/ponytail',
 					'./.agents/plugins/wayforge-commands',

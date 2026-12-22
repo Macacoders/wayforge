@@ -67,11 +67,8 @@ function pluginEntry(name: string, file?: string): string {
 }
 
 /** Plugins registered by default; #273 owns `--plugins` selection. */
-const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
-
-/** Resolved default plugin entries shared by config emission and staleness checks. */
-export const DEFAULT_PLUGIN_ENTRIES = DEFAULT_PLUGIN_NAMES.map((name) =>
-	pluginEntry(name),
+export const DEFAULT_PLUGIN_ENTRIES = ['ponytail', 'wayforge-commands'].map(
+	(name) => pluginEntry(name),
 )
 
 /** Runtime-specific config shape data; the single source of truth. */

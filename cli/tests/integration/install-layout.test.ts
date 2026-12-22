@@ -17,6 +17,7 @@ import {
 	sourceDir,
 } from '../helpers/install.js'
 import type { Runtime } from '../../src/types.js'
+import { parseGeneratedConfig } from '../helpers/schema.js'
 
 const RUNTIMES: Runtime[] = ['opencode', 'kilocode']
 
@@ -117,7 +118,7 @@ describe('install layout integration', () => {
 				'utf8',
 			)
 			if (runtime === 'opencode') {
-				const parsed = JSON.parse(config.slice(config.indexOf('{')))
+				const parsed = parseGeneratedConfig(config) as Record<string, unknown>
 				expect(parsed.plugins).toEqual([
 					'./.agents/plugins/ponytail',
 					'./.agents/plugins/wayforge-commands',
@@ -407,7 +408,7 @@ describe('install layout integration', () => {
 				path.join(repo, configFileFor('opencode')),
 				'utf8',
 			)
-			const parsed = JSON.parse(config.slice(config.indexOf('{')))
+			const parsed = parseGeneratedConfig(config) as Record<string, unknown>
 			expect(parsed.enabled_providers).toEqual(enabledProviders)
 			expect(
 				fs.pathExistsSync(path.join(repo, '.agents', 'agents')),
@@ -447,7 +448,7 @@ describe('install layout integration', () => {
 			path.join(repo, configFileFor('opencode')),
 			'utf8',
 		)
-		const parsed = JSON.parse(config.slice(config.indexOf('{')))
+		const parsed = parseGeneratedConfig(config) as Record<string, unknown>
 		expect(parsed.enabled_providers).toEqual([
 			'opencode',
 			'openai-compatible',
@@ -506,7 +507,7 @@ describe('install layout integration', () => {
 			path.join(repo, configFileFor('opencode')),
 			'utf8',
 		)
-		const parsed = JSON.parse(config.slice(config.indexOf('{')))
+		const parsed = parseGeneratedConfig(config) as Record<string, unknown>
 		expect(parsed.plugins).toEqual([
 			'./.agents/plugins/ponytail',
 			'./.agents/plugins/wayforge-commands',

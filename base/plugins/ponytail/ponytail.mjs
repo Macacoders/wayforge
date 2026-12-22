@@ -17,10 +17,6 @@ export async function server(input) {
 
     "experimental.chat.system.transform": async ({ system }) => {
       try {
-        if (currentMode === "off") {
-          return { system };
-        }
-
         const instructions = buildInstructions(currentMode);
         if (!instructions) {
           return { system };

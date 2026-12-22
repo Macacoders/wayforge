@@ -1,18 +1,22 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import {
-	mkdtemp,
 	mkdir,
 	writeFile,
 	readFile as fsReadFile,
 	readdir,
 } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import os, { tmpdir } from 'node:os'
+import os from 'node:os'
 import path from 'node:path'
 
 vi.mock('@opencode/plugin', () => ({
 	Plugin: { define: (d: unknown) => d },
 }))
+
+import {
+	createTempDirTracker,
+	makeEventSource,
+} from '../helpers/plugin.js'
 
 import {
 	isUpdateCheckEnabled,
@@ -32,9 +36,12 @@ import wayforgeUpdateV2 from '../../../base/plugins/wayforge-update/index.v2.js'
 const PROD_TAG_BASE = 'https://github.com/Macacoders/wayforge/releases/tag/'
 const PROD_LOOKUP_URL = 'https://github.com/Macacoders/wayforge/releases/latest'
 
-async function makeTempDir() {
-	return mkdtemp(path.join(tmpdir(), 'wayforge-update-test-'))
-}
+const tempDirs = createTempDirTracker()
+const makeTempDir = () => tempDirs.make('wayforge-update-test-')
+
+afterEach(async () => {
+	await tempDirs.cleanup()
+})
 
 function redirectResponse(tag: string): Response {
 	return {
@@ -772,20 +779,8 @@ describe('entrypoints', () => {
 
 	describe('V2 entrypoint', () => {
 		function makeV2Context(events: Array<unknown> = []) {
-			const subscriptions: Array<{ signal?: AbortSignal }> = []
-			const ctx = {
-				event: {
-					subscribe: (options: { signal?: AbortSignal }) => {
-						subscriptions.push(options)
-						return (async function* () {
-							for (const event of events) {
-								yield event
-							}
-						})()
-					},
-				},
-			}
-			return { ctx, subscriptions }
+			const { event, subscriptions } = makeEventSource(events)
+			return { ctx: { event }, subscriptions }
 		}
 
 		it('V2 setup triggers the notifier on session.created (fire-and-forget)', async () => {

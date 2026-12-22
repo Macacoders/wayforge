@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdir, writeFile } from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 
 vi.mock('@opencode-ai/plugin/tool', () => {
@@ -29,21 +28,22 @@ import { server as ponytailServer } from '../../../base/plugins/ponytail/ponytai
 import { server as sessionTrackerServer } from '../../../base/plugins/session-tracker/index.js'
 import { server as tokenCounterServer } from '../../../base/plugins/token-counter/index.js'
 import { getMode } from '../../../base/plugins/ponytail/ponytail-config.js'
-import { createTempDirTracker } from '../helpers/plugin.js'
+import {
+	createPonytailHome,
+	createTempDirTracker,
+	destroyPonytailHome,
+} from '../helpers/plugin.js'
 
 let tempHome = ''
 const tempDirs = createTempDirTracker()
 const makeTempDir = tempDirs.make
 
 beforeEach(async () => {
-	tempHome = await makeTempDir('wayforge-v1-home-')
-	vi.spyOn(os, 'homedir').mockReturnValue(tempHome)
-	vi.stubEnv('PONYTAIL_DEFAULT_MODE', '')
+	tempHome = await createPonytailHome()
 })
 
 afterEach(async () => {
-	vi.mocked(os.homedir).mockRestore()
-	vi.unstubAllEnvs()
+	await destroyPonytailHome(tempHome)
 	await tempDirs.cleanup()
 })
 

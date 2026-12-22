@@ -4,12 +4,12 @@ import path from 'node:path'
 import { vi } from 'vitest'
 
 /** Create a temporary directory under the OS temp root. */
-export function makeTempDir(prefix: string): Promise<string> {
+function makeTempDir(prefix: string): Promise<string> {
 	return mkdtemp(path.join(os.tmpdir(), prefix))
 }
 
 /** Remove a temporary directory tree. */
-export function removeTempDir(dir: string): Promise<void> {
+function removeTempDir(dir: string): Promise<void> {
 	return rm(dir, { recursive: true, force: true })
 }
 

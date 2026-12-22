@@ -427,9 +427,7 @@ function removeRetiredOpenCodeCommandPointer(
 	if (!manifestPaths.includes(RETIRED_OPENCODE_COMMAND_POINTER)) {
 		return
 	}
-	if (
-		!isCanonicalPointer(repo, RETIRED_OPENCODE_COMMAND_POINTER, 'commands')
-	) {
+	if (!isCanonicalPointer(repo, RETIRED_OPENCODE_COMMAND_POINTER)) {
 		return
 	}
 	const absolute = path.join(repo, RETIRED_OPENCODE_COMMAND_POINTER)

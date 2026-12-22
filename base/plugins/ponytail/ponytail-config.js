@@ -58,8 +58,8 @@ export function applyMode(text) {
 
 /** Parse `/ponytail <args>` from command/prompt text and persist a valid mode. */
 export function applyCommandMode(text) {
-  const match = /^\/ponytail\s+(.*)$/.exec(text || "");
+  const match = /^\/ponytail\s+/.exec(text || "");
   if (match) {
-    applyMode(match[1]);
+    applyMode(text.slice(match[0].length));
   }
 }

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
-import fs from 'node:fs'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import fs, { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { pluginEntriesFor } from '../../src/lib/layout.js'
@@ -75,7 +74,7 @@ function makeTransform(added: Array<Record<string, unknown>>) {
 	}
 }
 
-describe('ponytail V2 setup with mock context', () => {
+function usePonytailHome(): void {
 	let ponytailHome = ''
 
 	beforeEach(async () => {
@@ -85,6 +84,10 @@ describe('ponytail V2 setup with mock context', () => {
 	afterEach(async () => {
 		await destroyPonytailHome(ponytailHome)
 	})
+}
+
+describe('ponytail V2 setup with mock context', () => {
+	usePonytailHome()
 
 	it('registers context and prompt hooks', async () => {
 		const { ctx, hooks } = makeContext()
@@ -876,15 +879,7 @@ describe('base/commands template invariants', () => {
 })
 
 describe('ponytail V2 prompt hook with wayforge metadata', () => {
-	let ponytailHome = ''
-
-	beforeEach(async () => {
-		ponytailHome = await createPonytailHome()
-	})
-
-	afterEach(async () => {
-		await destroyPonytailHome(ponytailHome)
-	})
+	usePonytailHome()
 
 	it('sets the mode from metadata for valid modes', async () => {
 		const { ctx, hooks } = makeContext()
