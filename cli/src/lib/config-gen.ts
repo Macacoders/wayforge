@@ -253,9 +253,6 @@ function buildProvidersV2(
 	sourceDir: string,
 ): Record<string, unknown> {
 	const block = buildProviderBlockJson(selected, 'opencode', sourceDir)
-	if (!block) {
-		return {}
-	}
 	const v1 = JSON.parse(`{${block}}`) as Record<
 		string,
 		Record<string, unknown>

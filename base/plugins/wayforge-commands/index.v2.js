@@ -36,13 +36,9 @@ export function parseTemplate(file) {
     if (lines[0]?.trim() !== "---") {
       return null;
     }
-    let close = -1;
-    for (let i = 1; i < lines.length; i++) {
-      if (lines[i].trim() === "---") {
-        close = i;
-        break;
-      }
-    }
+    const close = lines.findIndex(
+      (line, index) => index > 0 && line.trim() === "---",
+    );
     if (close === -1) {
       return null;
     }
@@ -81,18 +77,27 @@ export function parseModelRef(value) {
   const match = /^([^/#]+)\/([^#]+?)(?:#([^#]+))?$/.exec(value.trim());
   if (!match) return null;
   const [, providerID, id, variant] = match;
-  return variant ? { providerID, id, variant } : { providerID, id };
+  return toModelRef(providerID, id, variant);
+}
+
+/**
+ * Build a Model.Ref from validated parts; null unless both `providerID` and
+ * `id` are non-empty strings. `variant` is included only when a non-empty
+ * string.
+ */
+function toModelRef(providerID, id, variant) {
+  if (typeof providerID !== "string" || !providerID) return null;
+  if (typeof id !== "string" || !id) return null;
+  return typeof variant === "string" && variant
+    ? { providerID, id, variant }
+    : { providerID, id };
 }
 
 /** Normalize an agent's configured model to Model.Ref. */
 function normalizeAgentModel(model) {
   if (!model || typeof model !== "object") return null;
   const { providerID, id, variant } = model;
-  if (typeof providerID !== "string" || !providerID) return null;
-  if (typeof id !== "string" || !id) return null;
-  return typeof variant === "string" && variant
-    ? { providerID, id, variant }
-    : { providerID, id };
+  return toModelRef(providerID, id, variant);
 }
 
 /**
@@ -101,8 +106,7 @@ function normalizeAgentModel(model) {
  * of the command's `agent:`, otherwise null (keep the current session model).
  */
 async function resolveCommandModel(ctx, template) {
-  const explicit = template.model.trim();
-  if (explicit) return parseModelRef(explicit);
+  if (template.model) return parseModelRef(template.model);
   if (!template.agent || typeof ctx?.agent?.get !== "function") return null;
   try {
     const result = await ctx.agent.get({ agentID: template.agent });

@@ -24,6 +24,22 @@ const RELEASE_TAG_PATH = "/Macacoders/wayforge/releases/tag/";
 const USER_AGENT = "wayforge-update-notifier";
 const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)$/;
 
+/** Empty check status returned when the check is disabled or cannot run. */
+const EMPTY_CHECK_STATUS = Object.freeze({
+  checked: false,
+  updateAvailable: false,
+  latestVersion: null,
+  installedVersion: null,
+  notifiedVersion: null,
+});
+
+/** Empty notify result returned when the notify path cannot run or fails. */
+const EMPTY_NOTIFY_RESULT = Object.freeze({
+  checked: false,
+  updateAvailable: false,
+  notified: false,
+});
+
 export function parseSemver(value) {
   if (typeof value !== "string") return null;
   const match = SEMVER_RE.exec(value.trim());
@@ -233,25 +249,13 @@ export function createNotifier(options = {}) {
   async function runCheck() {
     // Runtime gate: disabled by default, no cache read / network / toast.
     if (!isUpdateCheckEnabled(env)) {
-      return {
-        checked: false,
-        updateAvailable: false,
-        latestVersion: null,
-        installedVersion: null,
-        notifiedVersion: null,
-      };
+      return EMPTY_CHECK_STATUS;
     }
 
     const prefix = resolveInstallPrefix(env);
     const current = await resolveInstalledVersion(prefix);
     if (!current) {
-      return {
-        checked: false,
-        updateAvailable: false,
-        latestVersion: null,
-        installedVersion: null,
-        notifiedVersion: null,
-      };
+      return EMPTY_CHECK_STATUS;
     }
 
     const resolvedCachePath = resolveCachePath(env);
@@ -308,13 +312,7 @@ export function createNotifier(options = {}) {
   async function check() {
     if (checkInFlight) return checkInFlight;
     checkInFlight = runCheck()
-      .catch(() => ({
-        checked: false,
-        updateAvailable: false,
-        latestVersion: null,
-        installedVersion: null,
-        notifiedVersion: null,
-      }))
+      .catch(() => EMPTY_CHECK_STATUS)
       .finally(() => {
         checkInFlight = null;
       });
@@ -339,7 +337,7 @@ export function createNotifier(options = {}) {
   async function runNotify() {
     const status = await runCheck();
     if (!status.checked) {
-      return { checked: false, updateAvailable: false, notified: false };
+      return EMPTY_NOTIFY_RESULT;
     }
 
     const shouldNotify =
@@ -355,7 +353,7 @@ export function createNotifier(options = {}) {
   async function checkAndNotify() {
     if (notifyInFlight) return notifyInFlight;
     notifyInFlight = runNotify()
-      .catch(() => ({ checked: false, updateAvailable: false, notified: false }))
+      .catch(() => EMPTY_NOTIFY_RESULT)
       .finally(() => {
         notifyInFlight = null;
       });

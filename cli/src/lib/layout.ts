@@ -71,6 +71,9 @@ export const DEFAULT_PLUGIN_ENTRIES = ['ponytail', 'wayforge-commands'].map(
 	(name) => pluginEntry(name),
 )
 
+/** Generated config entry for the bundled plugin. */
+export const PLUGIN_ENTRY = pluginEntry('ponytail', 'ponytail.mjs')
+
 /** Runtime-specific config shape data; the single source of truth. */
 export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 	opencode: {
@@ -100,7 +103,7 @@ export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 			permissions: 'permission',
 		},
 		pluginEntries: [
-			pluginEntry('ponytail', 'ponytail.mjs'),
+			PLUGIN_ENTRY,
 			pluginEntry('session-tracker', 'index.js'),
 			pluginEntry('token-counter', 'index.js'),
 			pluginEntry('wayforge-update', 'kilo.js'),
@@ -186,9 +189,6 @@ export function posixPath(p: string): string {
 export function isPointerPath(relPath: string): boolean {
 	return POINTER_PATHS.includes(posixPath(relPath))
 }
-
-/** Generated config entry for the bundled plugin. */
-export const PLUGIN_ENTRY = `./${ARTIFACT_ROOT}/plugins/ponytail/ponytail.mjs`
 
 /** Generated config path for skill discovery. */
 export const SKILLS_CONFIG_PATH = `./${ARTIFACT_ROOT}/skills`

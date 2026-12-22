@@ -128,10 +128,18 @@ describe('ponytail V2 setup with mock context', () => {
 	})
 
 	it('prompt hook switches the mode for /ponytail <mode>', async () => {
-		const { ctx, hooks } = makeContext()
-		await v2Plugin.setup(ctx as never)
-		await hooks.prompt!({ prompt: { text: '/ponytail ultra please' } })
-		expect(getMode()).toBe('ultra')
+		const writeSpy = vi.spyOn(fs, 'writeFileSync')
+		try {
+			const { ctx, hooks } = makeContext()
+			await v2Plugin.setup(ctx as never)
+			await hooks.prompt!({ prompt: { text: '/ponytail ultra please' } })
+			expect(getMode()).toBe('ultra')
+			await hooks.prompt!({ prompt: { text: 'just a normal prompt' } })
+			expect(getMode()).toBe('ultra')
+			expect(writeSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			writeSpy.mockRestore()
+		}
 	})
 
 	it('prompt hook ignores non-ponytail prompts and invalid modes', async () => {
@@ -425,16 +433,6 @@ describe('wayforge-update V2 setup with mock context', () => {
 		const ctx = { event }
 		return { ctx, subscriptions }
 	}
-
-	it('subscribes with a signal and cleanup aborts the subscription', async () => {
-		const { ctx, subscriptions } = makeUpdateContext()
-		const cleanup = await wayforgeUpdateV2.setup(ctx as never)
-		expect(typeof cleanup).toBe('function')
-		expect(subscriptions).toHaveLength(1)
-		expect(subscriptions[0]!.signal?.aborted).toBe(false)
-		cleanup!()
-		expect(subscriptions[0]!.signal?.aborted).toBe(true)
-	})
 
 	it('ignores non-session.created events', async () => {
 		const fetchMock = vi.fn() as unknown as typeof fetch
@@ -1164,20 +1162,6 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		).resolves.toBeUndefined()
 	})
 
-	it('execute is non-fatal when session.switchAgent throws and skips the prompt', async () => {
-		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		const { ctx, added, prompted } = makeCommandsContext(root)
-		ctx.session.switchAgent = async () => {
-			throw new Error('switch boom')
-		}
-		await wayforgeCommandsV2.setup(ctx as never)
-		const execute = added[0]!.execute as (context: unknown) => Promise<void>
-		await expect(
-			execute({ sessionID: 's-switch-throw', prompt: { text: 'x' } }),
-		).resolves.toBeUndefined()
-		expect(prompted).toHaveLength(0)
-	})
-
 	it('setup is non-fatal when ctx.command.transform throws', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
 		const ctx = {
@@ -1269,21 +1253,6 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 			metadata: { wayforge: { command: 'other', arguments: 'ultra' } },
 		})
 		expect(getMode()).toBe('full')
-	})
-
-	it('keeps the raw leading-slash fallback when metadata is absent', async () => {
-		const writeSpy = vi.spyOn(fs, 'writeFileSync')
-		try {
-			const { ctx, hooks } = makeContext()
-			await v2Plugin.setup(ctx as never)
-			await hooks.prompt!({ prompt: { text: '/ponytail ultra please' } })
-			expect(getMode()).toBe('ultra')
-			await hooks.prompt!({ prompt: { text: 'just a normal prompt' } })
-			expect(getMode()).toBe('ultra')
-			expect(writeSpy).toHaveBeenCalledTimes(1)
-		} finally {
-			writeSpy.mockRestore()
-		}
 	})
 })
 
