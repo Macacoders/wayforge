@@ -3,7 +3,9 @@
   "type": "module",
   "main": "index.js",
   "exports": {
-    ".": "./index.v2.js"
+    ".": "./index.v2.js",
+    "./rpc": "./rpc.js",
+    "./tui": "./tui.js"
   },
   "peerDependencies": {
     "@opencode/plugin": ">=2"

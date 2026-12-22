@@ -1,23 +1,67 @@
 import { Plugin } from "@opencode/plugin";
-import { createNotifier } from "./core.js";
+import { buildToastMessage, createNotifier } from "./core.js";
+import { UpdateRpc } from "./rpc.js";
 import { subscribeEvents } from "../lib/subscribe-events.js";
 
-// OpenCode 2.x entrypoint (V2 plugin SDK). Mirrors V1 index.js semantics:
-// fire-and-forget update check on session.created, gated by the affirmative
-// WAYFORGE_UPDATE_CHECK env var inside core.js. Limitation: the V2 server
-// plugin context has no toast surface, so toast delivery is unavailable
-// (gate/cache/fetch/egress logic is unchanged).
+// OpenCode 2.x entrypoint (V2 plugin SDK). The server part owns gate, cache,
+// and release fetch. Toast delivery is owned by the sibling TUI part (tui.js),
+// which calls the `wayforge.update` RPC contract; on non-TUI hosts the check
+// still runs and caches silently.
 export default Plugin.define({
   id: "wayforge.update",
   async setup(ctx) {
     const notifier = createNotifier();
 
-    return subscribeEvents(ctx, (event) => {
+    let rpcRegistration;
+    if (typeof ctx?.rpc?.register === "function") {
+      try {
+        rpcRegistration = await ctx.rpc.register(UpdateRpc, {
+          async check() {
+            const status = await notifier.check();
+            const available = Boolean(
+              status.updateAvailable &&
+                status.latestVersion &&
+                status.installedVersion,
+            );
+            return {
+              updateAvailable: available,
+              latestVersion: status.latestVersion ?? "",
+              installedVersion: status.installedVersion ?? "",
+              notifiedVersion: status.notifiedVersion ?? "",
+              message: available
+                ? buildToastMessage(
+                    status.latestVersion,
+                    status.installedVersion,
+                  )
+                : "",
+            };
+          },
+          async ack(input) {
+            const ok = await notifier.ack(
+              typeof input?.version === "string" ? input.version : "",
+            );
+            return { ok };
+          },
+        });
+      } catch {
+        // RPC is unavailable on older hosts; the server check still works.
+      }
+    }
+
+    const stop = subscribeEvents(ctx, (event) => {
       if (event?.type !== "session.created") return;
       // Fire-and-forget: session creation must never wait on the network.
-      // checkAndNotify swallows its own errors, so the promise is safe to
-      // leave unobserved.
-      void notifier.checkAndNotify();
+      // check() warms the cache without claiming the toast was delivered.
+      void notifier.check();
     });
+
+    return () => {
+      stop();
+      try {
+        void rpcRegistration?.dispose?.();
+      } catch {
+        // ignore RPC cleanup failures
+      }
+    };
   },
 });

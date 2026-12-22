@@ -22,6 +22,10 @@ vi.mock('@opencode/plugin', () => ({
 	Plugin: { define: (definition: unknown) => definition },
 }))
 
+vi.mock('@opencode/plugin/rpc', () => ({
+	Rpc: { define: (definition: unknown) => definition },
+}))
+
 vi.mock(
 	'../../../base/plugins/ponytail/ponytail-instructions.js',
 	async (importOriginal) => {

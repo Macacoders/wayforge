@@ -156,9 +156,6 @@ for the new single-frontmatter/plugin-entrypoint surface.
 Remaining unexercised (protocol in
 [ADR-0051](ai/decisions/ADR-0051-opencode-v2-runtime-shape.md)): runtime
 `AGENTS.md` memory loading (Memory rows remain `pending`), free-tier
-default-model behavior without top-level `model`/`small_model`,
-wayforge-update V2 registration with no toast, stale V1-shaped config
-regeneration without `--force`, the kilocode-refresh-over-V1-shaped-opencode.jsonc
-gate asymmetry, and the Kilo V1 plugin entrypoint re-check beyond the
+default-model behavior without top-level `model`/`small_model`, stale V1-shaped config regeneration without `--force`, the kilocode-refresh-over-V1-shaped-opencode.jsonc gate asymmetry, and the Kilo V1 plugin entrypoint re-check beyond the
 ponytail presence observed. Token-counter validation is deferred to #273;
 Pi and Claude Code remain pending per their rows.

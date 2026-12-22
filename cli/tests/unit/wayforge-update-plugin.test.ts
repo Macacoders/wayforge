@@ -13,12 +13,21 @@ vi.mock('@opencode/plugin', () => ({
 	Plugin: { define: (d: unknown) => d },
 }))
 
+vi.mock('@opencode/plugin/rpc', () => ({
+	Rpc: { define: (d: unknown) => d },
+}))
+
+vi.mock('@opencode/plugin/tui', () => ({
+	Plugin: { define: (d: unknown) => d },
+}))
+
 import {
 	createTempDirTracker,
 	makeEventSource,
 } from '../helpers/plugin.js'
 
 import {
+	buildToastMessage,
 	isUpdateCheckEnabled,
 	resolveInstallPrefix,
 	resolveCachePath,
@@ -31,6 +40,8 @@ import {
 import { server as opencodeServer } from '../../../base/plugins/wayforge-update/index.js'
 import kiloPlugin from '../../../base/plugins/wayforge-update/kilo.js'
 import wayforgeUpdateV2 from '../../../base/plugins/wayforge-update/index.v2.js'
+import wayforgeUpdateTui from '../../../base/plugins/wayforge-update/tui.js'
+import { UpdateRpc } from '../../../base/plugins/wayforge-update/rpc.js'
 
 /** Production tag URL that passes the redirect validation. */
 const PROD_TAG_BASE = 'https://github.com/Macacoders/wayforge/releases/tag/'
@@ -586,6 +597,60 @@ describe('createNotifier', () => {
 		const cache = await readCacheFile(cachePath)
 		expect(cache.latestVersion).toBeNull()
 	})
+
+	it('buildToastMessage formats the release notice', () => {
+		expect(buildToastMessage('v1.0.3', '1.0.2')).toBe(
+			'wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.',
+		)
+	})
+
+	it('check reports status and preserves notifiedVersion until ack', async () => {
+		const fixture = await enabledFixture()
+		const result = await fixture.notifier.check()
+		expect(result).toEqual({
+			checked: true,
+			updateAvailable: true,
+			latestVersion: 'v1.0.3',
+			installedVersion: '1.0.2',
+			notifiedVersion: null,
+		})
+		expect(fixture.client.tui.showToast).not.toHaveBeenCalled()
+		let cache = await readCacheFile(fixture.cachePath)
+		expect(cache.latestVersion).toBe('v1.0.3')
+		expect(cache.notifiedVersion).toBeNull()
+
+		expect(await fixture.notifier.ack('v1.0.3')).toBe(true)
+		cache = await readCacheFile(fixture.cachePath)
+		expect(cache.notifiedVersion).toBe('v1.0.3')
+
+		await expect(fixture.notifier.check()).resolves.toMatchObject({
+			checked: true,
+			updateAvailable: true,
+			latestVersion: 'v1.0.3',
+			installedVersion: '1.0.2',
+			notifiedVersion: 'v1.0.3',
+		})
+		expect(fixture.fetchMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('check respects the disabled gate and ack is a no-op without a cache', async () => {
+		const disabled = await enabledFixture({
+			env: { WAYFORGE_UPDATE_CHECK: '0' },
+		})
+		await expect(disabled.notifier.check()).resolves.toEqual({
+			checked: false,
+			updateAvailable: false,
+			latestVersion: null,
+			installedVersion: null,
+			notifiedVersion: null,
+		})
+		expect(disabled.fetchMock).not.toHaveBeenCalled()
+		expect(existsSync(disabled.cachePath)).toBe(false)
+		expect(await disabled.notifier.ack('v1.0.3')).toBe(false)
+
+		const noCache = await enabledFixture({ version: null })
+		expect(await noCache.notifier.ack('v1.0.3')).toBe(false)
+	})
 })
 
 describe('entrypoints', () => {
@@ -728,7 +793,7 @@ describe('entrypoints', () => {
 		},
 	)
 
-	it('package.json marks the plugin as ESM with index.js as main and a V2 export', async () => {
+	it('package.json marks the plugin as ESM with index.js as main and V2 exports', async () => {
 		const pkg = JSON.parse(
 			await fsReadFile(
 				path.resolve(
@@ -741,9 +806,23 @@ describe('entrypoints', () => {
 		expect(pkg.type).toBe('module')
 		expect(pkg.main).toBe('index.js')
 		expect(pkg.exports['.']).toBe('./index.v2.js')
+		expect(pkg.exports['./rpc']).toBe('./rpc.js')
+		expect(pkg.exports['./tui']).toBe('./tui.js')
 		expect(pkg.peerDependencies['@opencode/plugin']).toBe('>=2')
 		expect(pkg.peerDependencies['@opencode-ai/plugin']).toBeUndefined()
 		expect(pkg.dependencies).toBeUndefined()
+		for (const file of ['index.v2.js', 'rpc.js', 'tui.js']) {
+			expect(
+				existsSync(
+					path.resolve(
+						import.meta.dirname,
+						'../../../base/plugins/wayforge-update',
+						file,
+					),
+				),
+				file,
+			).toBe(true)
+		}
 	})
 
 	it('V2 entrypoint imports Plugin from @opencode/plugin and reuses core.js', async () => {
@@ -783,6 +862,30 @@ describe('entrypoints', () => {
 			return { ctx: { event }, subscriptions }
 		}
 
+		type RpcHandler = (input?: unknown) => Promise<Record<string, unknown>>
+
+		function makeV2RpcContext(events: Array<unknown> = []) {
+			const { event, subscriptions } = makeEventSource(events)
+			const handlers: Record<string, RpcHandler> = {}
+			const dispose = vi.fn()
+			const register = vi.fn(
+				async (
+					_definition: unknown,
+					registered: Record<string, RpcHandler>,
+				) => {
+					Object.assign(handlers, registered)
+					return { dispose }
+				},
+			)
+			return {
+				ctx: { event, rpc: { register } },
+				subscriptions,
+				handlers,
+				dispose,
+				register,
+			}
+		}
+
 		it('V2 setup triggers the notifier on session.created (fire-and-forget)', async () => {
 			const cachePath = await pluginEnv()
 			const { fetchImpl, fetchEntered, release } = gatedFetch()
@@ -800,6 +903,44 @@ describe('entrypoints', () => {
 				expect(fetchImpl).toHaveBeenCalledTimes(1)
 				expect(existsSync(cachePath)).toBe(true)
 			})
+		})
+
+		it('V2 setup registers the RPC contract and serves check/ack', async () => {
+			const cachePath = await pluginEnv()
+			const fetchMock = redirectFetch('v1.0.3')
+			vi.stubGlobal('fetch', fetchMock)
+			const { ctx, handlers, dispose, register } = makeV2RpcContext()
+
+			const cleanup = await wayforgeUpdateV2.setup(ctx as never)
+			expect(register).toHaveBeenCalledWith(
+				UpdateRpc,
+				expect.objectContaining({
+					check: expect.any(Function),
+					ack: expect.any(Function),
+				}),
+			)
+			const status = await handlers.check!({})
+			expect(status).toEqual({
+				updateAvailable: true,
+				latestVersion: 'v1.0.3',
+				installedVersion: '1.0.2',
+				notifiedVersion: '',
+				message: buildToastMessage('v1.0.3', '1.0.2'),
+			})
+			let cache = await readCacheFile(cachePath)
+			expect(cache.notifiedVersion).toBeNull()
+
+			await expect(
+				handlers.ack!({ version: 'v1.0.3' }),
+			).resolves.toEqual({ ok: true })
+			cache = await readCacheFile(cachePath)
+			expect(cache.notifiedVersion).toBe('v1.0.3')
+			await expect(handlers.check!({})).resolves.toMatchObject({
+				notifiedVersion: 'v1.0.3',
+			})
+
+			cleanup!()
+			expect(dispose).toHaveBeenCalledTimes(1)
 		})
 
 		it('V2 setup respects the disabled gate', async () => {
@@ -823,6 +964,145 @@ describe('entrypoints', () => {
 			expect(subscriptions[0]!.signal?.aborted).toBe(false)
 			cleanup!()
 			expect(subscriptions[0]!.signal?.aborted).toBe(true)
+		})
+	})
+
+	describe('TUI part', () => {
+		const availableStatus = {
+			updateAvailable: true,
+			latestVersion: 'v1.0.3',
+			installedVersion: '1.0.2',
+			notifiedVersion: '',
+			message: buildToastMessage('v1.0.3', '1.0.2'),
+		}
+
+		function makeTuiContext(
+			options: {
+				status?: Record<string, unknown>
+				reject?: boolean
+				storedVersion?: string
+				location?: unknown
+			} = {},
+		) {
+			const check = vi.fn(async () => {
+				if (options.reject) throw new Error('rpc unavailable')
+				return options.status ?? availableStatus
+			})
+			const ack = vi.fn(async () => ({ ok: true }))
+			const toastShow = vi.fn()
+			let sessionHandler: (() => void) | undefined
+			const unsubscribe = vi.fn()
+			const state = { version: options.storedVersion ?? '' }
+			const update = vi.fn(
+				async (mutation: (draft: { version: string }) => void) => {
+					const draft = { ...state }
+					mutation(draft)
+					state.version = draft.version
+				},
+			)
+			const store = vi.fn(() => [state, update])
+			const context = {
+				location: options.location ?? { directory: '/repo' },
+				client: { rpc: vi.fn(() => ({ check, ack })) },
+				ui: { toast: { show: toastShow } },
+				data: {
+					on: vi.fn((_event: string, handler: () => void) => {
+						sessionHandler = handler
+						return unsubscribe
+					}),
+				},
+				storage: { store },
+			}
+			return {
+				context,
+				check,
+				ack,
+				toastShow,
+				update,
+				state,
+				unsubscribe,
+				trigger: () => sessionHandler?.(),
+			}
+		}
+
+		it('shows one toast for an available update and acks it', async () => {
+			const fixture = makeTuiContext()
+			const cleanup = wayforgeUpdateTui.setup(fixture.context as never)
+			await vi.waitFor(() => {
+				expect(fixture.toastShow).toHaveBeenCalledTimes(1)
+				expect(fixture.ack).toHaveBeenCalledWith(
+					{ version: 'v1.0.3' },
+					{ location: { directory: '/repo' } },
+				)
+			})
+			expect(fixture.toastShow).toHaveBeenCalledWith({
+				title: 'wayforge update',
+				message: availableStatus.message,
+				variant: 'info',
+			})
+			expect(fixture.check).toHaveBeenCalledWith(
+				{},
+				{ location: { directory: '/repo' } },
+			)
+			expect(fixture.update).toHaveBeenCalledTimes(1)
+			expect(fixture.state.version).toBe('v1.0.3')
+
+			fixture.trigger()
+			await new Promise((r) => setTimeout(r, 10))
+			expect(fixture.check).toHaveBeenCalledTimes(2)
+			expect(fixture.toastShow).toHaveBeenCalledTimes(1)
+
+			cleanup?.()
+			expect(fixture.unsubscribe).toHaveBeenCalledTimes(1)
+		})
+
+		it.each([
+			[
+				'no update available',
+				{ ...availableStatus, updateAvailable: false },
+				'',
+			],
+			[
+				'already notified by server',
+				{ ...availableStatus, notifiedVersion: 'v1.0.3' },
+				'',
+			],
+			['already stored in the TUI', availableStatus, 'v1.0.3'],
+		])('does not toast when %s', async (_label, status, storedVersion) => {
+			const fixture = makeTuiContext({
+				status: status as Record<string, unknown>,
+				storedVersion,
+			})
+			wayforgeUpdateTui.setup(fixture.context as never)
+			await vi.waitFor(() => {
+				expect(fixture.check).toHaveBeenCalledTimes(1)
+			})
+			await new Promise((r) => setTimeout(r, 10))
+			expect(fixture.toastShow).not.toHaveBeenCalled()
+			expect(fixture.ack).not.toHaveBeenCalled()
+		})
+
+		it('swallows RPC failures and returns no toast', async () => {
+			const fixture = makeTuiContext({ reject: true })
+			const cleanup = wayforgeUpdateTui.setup(fixture.context as never)
+			await vi.waitFor(() => {
+				expect(fixture.check).toHaveBeenCalledTimes(1)
+			})
+			expect(fixture.toastShow).not.toHaveBeenCalled()
+			expect(() => cleanup?.()).not.toThrow()
+			expect(fixture.unsubscribe).toHaveBeenCalledTimes(1)
+		})
+
+		it('returns cleanly when rpc or toast APIs are absent', () => {
+			expect(
+				wayforgeUpdateTui.setup({ client: {}, ui: {} } as never),
+			).toBeUndefined()
+			expect(
+				wayforgeUpdateTui.setup({
+					client: { rpc: vi.fn() },
+					ui: {},
+				} as never),
+			).toBeUndefined()
 		})
 	})
 })
