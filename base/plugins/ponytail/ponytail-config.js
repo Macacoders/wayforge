@@ -47,3 +47,11 @@ export function setMode(mode) {
     // ignore state file write errors
   }
 }
+
+/** Parse a mode from free-form text (first token) and persist it when valid. */
+export function applyMode(text) {
+  const mode = text.trim().split(/\s+/)[0];
+  if (isValidMode(mode)) {
+    setMode(mode);
+  }
+}

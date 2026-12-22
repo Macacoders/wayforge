@@ -1,7 +1,13 @@
 import { tool } from "@opencode-ai/plugin/tool";
 import { createSessionTracker } from "../lib/session-summary.js";
 
-const { getSession, accumulateTokens, renderSummary } = createSessionTracker();
+const {
+  getSession,
+  accumulateTokens,
+  countTool,
+  countCommand,
+  renderSummary,
+} = createSessionTracker();
 
 /** Pending agent name per session, populated by `chat.params` hook. */
 const pendingAgent = new Map();
@@ -61,16 +67,14 @@ export async function server(input) {
     // Count tool invocations
     "tool.execute.after": async (input, output) => {
       if (input.sessionID && input.tool) {
-        const session = getSession(input.sessionID);
-        session.tools.set(input.tool, (session.tools.get(input.tool) || 0) + 1);
+        countTool(getSession(input.sessionID), input.tool);
       }
     },
 
     // Count command invocations
     "command.execute.before": async (input, output) => {
       if (input.sessionID && input.command) {
-        const session = getSession(input.sessionID);
-        session.commands.set(input.command, (session.commands.get(input.command) || 0) + 1);
+        countCommand(getSession(input.sessionID), input.command);
       }
     },
   };

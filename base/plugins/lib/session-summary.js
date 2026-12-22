@@ -51,6 +51,14 @@ export function createSessionTracker() {
     record.cost += typeof cost === "number" ? cost : 0;
   }
 
+  function countTool(session, tool) {
+    session.tools.set(tool, (session.tools.get(tool) || 0) + 1);
+  }
+
+  function countCommand(session, command) {
+    session.commands.set(command, (session.commands.get(command) || 0) + 1);
+  }
+
   function agentTotal(record) {
     return (
       record.input +
@@ -166,5 +174,11 @@ export function createSessionTracker() {
     return parts.join("\n");
   }
 
-  return { getSession, accumulateTokens, renderSummary };
+  return {
+    getSession,
+    accumulateTokens,
+    countTool,
+    countCommand,
+    renderSummary,
+  };
 }

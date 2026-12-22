@@ -17,10 +17,17 @@ vi.mock(
 			await importOriginal<
 				typeof import('../../../base/plugins/ponytail/ponytail-config.js')
 			>()
+		// Production applyMode closes over the real module-internal setMode, so
+		// the mock must reimplement it to route through the mocked setMode.
+		const setMode = vi.fn()
 		return {
 			getMode: vi.fn(() => 'full'),
-			setMode: vi.fn(),
+			setMode,
 			isValidMode: actual.isValidMode,
+			applyMode: (text: string) => {
+				const mode = text.trim().split(/\s+/)[0]
+				if (actual.isValidMode(mode)) setMode(mode)
+			},
 		}
 	},
 )

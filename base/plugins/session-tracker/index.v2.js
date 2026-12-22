@@ -6,15 +6,16 @@ import { subscribeEvents } from "../lib/subscribe-events.js";
 // (token_summary tool + usage/command accounting) without zod: tool args are
 // plain JSON Schema objects.
 
-const { getSession, accumulateTokens, renderSummary } = createSessionTracker();
+const {
+  getSession,
+  accumulateTokens,
+  countTool,
+  countCommand,
+  renderSummary,
+} = createSessionTracker();
 
 /** Pending agent name per session, populated by the "context" session hook. */
 const pendingAgent = new Map();
-
-function countCommand(sessionID, name) {
-  const session = getSession(sessionID);
-  session.commands.set(name, (session.commands.get(name) || 0) + 1);
-}
 
 // Hook mapping per OpenCode 2.x plugin docs:
 // - "chat.params" -> session "context" hook (readonly agent + sessionID).
@@ -59,11 +60,7 @@ export default Plugin.define({
     // Count tool invocations.
     await ctx.tool.hook("execute.after", async (event) => {
       if (event?.sessionID && event?.tool) {
-        const session = getSession(event.sessionID);
-        session.tools.set(
-          event.tool,
-          (session.tools.get(event.tool) || 0) + 1,
-        );
+        countTool(getSession(event.sessionID), event.tool);
       }
     });
 
@@ -74,13 +71,13 @@ export default Plugin.define({
     await ctx.session.hook("prompt", async (event) => {
       const wayforgeCommand = event?.metadata?.wayforge?.command;
       if (event?.sessionID && wayforgeCommand) {
-        countCommand(event.sessionID, wayforgeCommand);
+        countCommand(getSession(event.sessionID), wayforgeCommand);
         return;
       }
       const text = event?.prompt?.text || "";
       const match = /^\/([^\s/]+)/.exec(text);
       if (event?.sessionID && match) {
-        countCommand(event.sessionID, match[1]);
+        countCommand(getSession(event.sessionID), match[1]);
       }
     });
 

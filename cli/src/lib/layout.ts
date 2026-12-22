@@ -66,6 +66,9 @@ export function pluginEntry(name: string, file?: string): string {
 		: `./${ARTIFACT_ROOT}/plugins/${name}`
 }
 
+/** Plugins registered by default; #273 owns `--plugins` selection. */
+export const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
+
 /** Runtime-specific config shape data; the single source of truth. */
 export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 	opencode: {
@@ -78,8 +81,7 @@ export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 			permissions: 'permissions',
 		},
 		pluginEntries: [
-			pluginEntry('ponytail'),
-			pluginEntry('wayforge-commands'),
+			...DEFAULT_PLUGIN_NAMES.map((name) => pluginEntry(name)),
 			pluginEntry('session-tracker'),
 			pluginEntry('token-counter'),
 			pluginEntry('wayforge-update'),

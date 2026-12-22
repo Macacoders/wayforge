@@ -1,11 +1,6 @@
 import { Plugin } from "@opencode/plugin";
-import { getMode, isValidMode, setMode } from "./ponytail-config.js";
+import { applyMode, getMode } from "./ponytail-config.js";
 import { buildInstructions, HEADING } from "./ponytail-instructions.js";
-
-function applyMode(text) {
-  const token = text.trim().split(/\s+/)[0];
-  if (isValidMode(token)) setMode(token);
-}
 
 /** Wrap a hook body so plugin errors never reach the host. */
 function safeHook(fn) {

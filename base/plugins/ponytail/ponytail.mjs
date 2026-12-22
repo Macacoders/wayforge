@@ -1,5 +1,5 @@
-import { getMode, setMode, isValidMode } from "./ponytail-config.js";
-import { buildInstructions } from "./ponytail-instructions.js";
+import { applyMode, getMode } from "./ponytail-config.js";
+import { buildInstructions, HEADING } from "./ponytail-instructions.js";
 
 export async function server(input) {
   const currentMode = getMode();
@@ -29,7 +29,7 @@ export async function server(input) {
         if (
           Array.isArray(system) &&
           system.some(
-            (part) => part.text && part.text.includes("Ponytail Reuse-First Discipline"),
+            (part) => part.text && part.text.includes(HEADING),
           )
         ) {
           return { system };
@@ -48,13 +48,9 @@ export async function server(input) {
 
     "command.execute.before": async (input, output) => {
       try {
-        const cmd = input.command || "";
-        const match = cmd.match(/^\/ponytail\s+(lite|full|ultra|off)\b/);
+        const match = (input.command || "").match(/^\/ponytail\s+(.*)$/);
         if (match) {
-          const mode = match[1];
-          if (isValidMode(mode)) {
-            setMode(mode);
-          }
+          applyMode(match[1]);
         }
       } catch {
         // ignore command hook errors

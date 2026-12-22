@@ -76,11 +76,6 @@ function agentPermissionLines(
 	return capturing ? output : null
 }
 
-/** Render the V1 `permission:` block from already-captured block lines. */
-function renderV1PermissionBlock(blockLines: string[]): string {
-	return ['permission:', ...blockLines].join('\n')
-}
-
 export function renderAgentPermissionBlock(
 	agentName: string,
 	permissionsFile: string,
@@ -93,7 +88,7 @@ export function renderAgentPermissionBlock(
 		)
 	}
 
-	return renderV1PermissionBlock(blockLines)
+	return ['permission:', ...blockLines].join('\n')
 }
 
 function matchAgentKey(trimmed: string): string | null {
@@ -114,8 +109,6 @@ export interface AgentPermissions {
 	externalDirectory: Record<string, string> | null
 	/** Scalar `task` value (`deny`), or null when `task` is a map. */
 	task: string | null
-	/** `task` map entries, or null when `task` is a scalar or absent. */
-	taskMap: Record<string, string> | null
 	/** Subagent names allowed by a `task` map, in file order. */
 	taskAllowList: string[] | null
 }
@@ -180,12 +173,6 @@ export function parseAgentPermissions(
 			`missing permissions in ${permissionsFile} for agent '${agentName}'`,
 		)
 	}
-	return parseAgentPermissionsFromLines(blockLines)
-}
-
-function parseAgentPermissionsFromLines(
-	blockLines: string[],
-): AgentPermissions {
 	const parsed = parsePermissionBlock(blockLines)
 	const task = parsed.task
 	const taskMap = asMap(task)
@@ -203,7 +190,6 @@ function parseAgentPermissionsFromLines(
 		bash: asMap(parsed.bash),
 		externalDirectory: asMap(parsed.external_directory),
 		task: asString(task),
-		taskMap,
 		taskAllowList,
 	}
 }

@@ -1,14 +1,5 @@
 import { Plugin } from "@opencode/plugin";
-import { encode } from "gpt-tokenizer";
-import fs from "node:fs";
-import path from "node:path";
-import {
-  DEFAULT_ENCODING,
-  collectFiles,
-  formatResults,
-  isSupportedFile,
-  resolvePatterns,
-} from "../lib/file-scan.js";
+import { DEFAULT_ENCODING, summarizeTokenFiles } from "./count-tokens.js";
 
 // OpenCode 2.x entrypoint (V2 plugin SDK). Mirrors V1 index.js semantics
 // (count_tokens tool) without zod: tool args are plain JSON Schema objects.
@@ -39,23 +30,8 @@ export default Plugin.define({
           additionalProperties: false,
         },
         async execute(input) {
-          const patterns = resolvePatterns(input.paths, baseDir);
-          const allFiles = collectFiles(patterns);
-          const files = allFiles.filter(isSupportedFile);
-
-          const results = [];
-          let total = 0;
-
-          for (const file of files) {
-            const content = fs.readFileSync(file, "utf-8");
-            const tokens = encode(content);
-            const count = tokens.length;
-            total += count;
-            results.push([path.relative(baseDir, file), count]);
-          }
-
           return {
-            content: formatResults(results, total, results.length),
+            content: summarizeTokenFiles(input.paths, baseDir),
           };
         },
       });

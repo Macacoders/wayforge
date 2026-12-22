@@ -5,6 +5,7 @@ import { ensureDir, rm, writeFile } from './files.js'
 import type { Provider, Runtime } from '../types.js'
 import { validateFreeTierRuntime, resolveDefaultModels } from './providers.js'
 import {
+	DEFAULT_PLUGIN_NAMES,
 	LEGACY_ARTIFACT_ROOT,
 	PLUGIN_ENTRY,
 	RUNTIME_SHAPES,
@@ -192,13 +193,9 @@ export function buildAgentBlockJson(
 	)
 }
 
-/** Plugins registered by default; #273 owns `--plugins` selection. */
-const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
-
 /**
- * Plugin entries for the OpenCode V2 default registration (ponytail and
- * wayforge-commands). Kilo output still uses the hardcoded `PLUGIN_ENTRY` in
- * the V1 template path.
+ * Plugin entries for the OpenCode V2 default registration. Kilo output still
+ * uses the hardcoded `PLUGIN_ENTRY` in the V1 template path.
  */
 function defaultPluginEntries(): string[] {
 	return DEFAULT_PLUGIN_NAMES.map((name) => pluginEntry(name))

@@ -1,14 +1,5 @@
 import { tool } from "@opencode-ai/plugin/tool";
-import { encode } from "gpt-tokenizer";
-import fs from "node:fs";
-import path from "node:path";
-import {
-  DEFAULT_ENCODING,
-  collectFiles,
-  formatResults,
-  isSupportedFile,
-  resolvePatterns,
-} from "../lib/file-scan.js";
+import { DEFAULT_ENCODING, summarizeTokenFiles } from "./count-tokens.js";
 
 export async function server(input) {
   return {
@@ -29,23 +20,7 @@ export async function server(input) {
         async execute(args, ctx) {
           const baseDir = ctx.directory ?? process.cwd();
           const encoding = args.encoding ?? DEFAULT_ENCODING;
-
-          const patterns = resolvePatterns(args.paths, baseDir);
-          const allFiles = collectFiles(patterns);
-          const files = allFiles.filter(isSupportedFile);
-
-          const results = [];
-          let total = 0;
-
-          for (const file of files) {
-            const content = fs.readFileSync(file, "utf-8");
-            const tokens = encode(content);
-            const count = tokens.length;
-            total += count;
-            results.push([path.relative(baseDir, file), count]);
-          }
-
-          return formatResults(results, total, results.length, encoding);
+          return summarizeTokenFiles(args.paths, baseDir, encoding);
         },
       }),
     },
