@@ -148,12 +148,20 @@ async function executeCommand(ctx, template, context) {
     }
 
     if (sessionID && ctx?.session?.prompt) {
+      // Merge pre-existing plain-object prompt metadata; wayforge key wins.
+      const base =
+        prompt.metadata &&
+        typeof prompt.metadata === "object" &&
+        !Array.isArray(prompt.metadata)
+          ? prompt.metadata
+          : {};
       await ctx.session.prompt({
         ...prompt,
         sessionID,
         text,
         delivery,
         metadata: {
+          ...base,
           wayforge: { command: template.name, arguments: rawArgs },
         },
       });

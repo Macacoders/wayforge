@@ -688,6 +688,54 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		})
 	})
 
+	it('execute preserves pre-existing plain-object prompt metadata alongside wayforge metadata', async () => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		const { ctx, added, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		const metadata = {
+			trace: { id: 't1' },
+			wayforge: { command: 'old', arguments: 'old' },
+		}
+		await execute({
+			sessionID: 's-meta',
+			prompt: {
+				text: 'extra args',
+				files: ['a.ts'],
+				metadata,
+			},
+		})
+		expect(prompted).toHaveLength(1)
+		const submitted = prompted[0]!
+		expect(submitted.metadata).toEqual({
+			trace: { id: 't1' },
+			wayforge: { command: 'alpha', arguments: 'extra args' },
+		})
+		// Input prompt metadata must not be mutated in place.
+		expect(metadata).toEqual({
+			trace: { id: 't1' },
+			wayforge: { command: 'old', arguments: 'old' },
+		})
+	})
+
+	it('execute ignores non-object prompt metadata and submits only wayforge metadata', async () => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		const { ctx, added, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		for (const metadata of ['legacy', null, ['x']]) {
+			prompted.length = 0
+			await execute({
+				sessionID: 's-meta',
+				prompt: { text: 'args', metadata },
+			})
+			expect(prompted).toHaveLength(1)
+			expect(prompted[0]!.metadata).toEqual({
+				wayforge: { command: 'alpha', arguments: 'args' },
+			})
+		}
+	})
+
 	it('execute appends non-empty arguments after a blank line when the template has no placeholder', async () => {
 		const root = await makeCommandsDir({
 			'plain.md': TEMPLATE.replace('\n\n$ARGUMENTS', ''),
