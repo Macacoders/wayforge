@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdir, writeFile } from 'node:fs/promises'
 import fs, { existsSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -18,22 +18,17 @@ import {
 	getMode,
 	setMode,
 } from '../../../base/plugins/ponytail/ponytail-config.js'
+import {
+	createPonytailHome,
+	createTempDirTracker,
+	destroyPonytailHome,
+	makeEventSource,
+} from '../helpers/plugin.js'
 
-let tempDirs: Array<string> = []
+const tempDirs = createTempDirTracker()
+const makeTempDir = tempDirs.make
 
-async function makeTempDir(prefix: string): Promise<string> {
-	const dir = await mkdtemp(path.join(os.tmpdir(), prefix))
-	tempDirs.push(dir)
-	return dir
-}
-
-afterEach(async () => {
-	const dirs = tempDirs
-	tempDirs = []
-	for (const dir of dirs) {
-		await rm(dir, { recursive: true, force: true })
-	}
-})
+afterEach(() => tempDirs.cleanup())
 
 describe('file-scan resolvePatterns', () => {
 	it('expands an existing directory to a recursive glob', async () => {
@@ -217,36 +212,18 @@ describe('session-summary createSessionTracker', () => {
 })
 
 describe('subscribe-events', () => {
-	function makeEventSource(events: Array<unknown>) {
-		const seen: Array<{ signal?: AbortSignal }> = []
-		return {
-			seen,
-			event: {
-				subscribe: (options: { signal?: AbortSignal }) => {
-					seen.push(options)
-					return (async function* () {
-						for (const event of events) {
-							yield event
-						}
-						await new Promise(() => {})
-					})()
-				},
-			},
-		}
-	}
-
 	it('delivers events and cleanup aborts the subscription signal', async () => {
 		const onEvent = vi.fn()
-		const { event, seen } = makeEventSource([{ n: 1 }, { n: 2 }])
+		const { event, subscriptions } = makeEventSource([{ n: 1 }, { n: 2 }])
 		const cleanup = subscribeEvents({ event } as never, onEvent)
 		await vi.waitFor(() => {
 			expect(onEvent).toHaveBeenCalledTimes(2)
 		})
 		expect(onEvent).toHaveBeenCalledWith({ n: 1 })
 		expect(onEvent).toHaveBeenCalledWith({ n: 2 })
-		expect(seen[0]!.signal?.aborted).toBe(false)
+		expect(subscriptions[0]!.signal?.aborted).toBe(false)
 		cleanup()
-		expect(seen[0]!.signal?.aborted).toBe(true)
+		expect(subscriptions[0]!.signal?.aborted).toBe(true)
 	})
 
 	it('swallows a stream that throws mid-iteration after delivering earlier events', async () => {
@@ -284,18 +261,13 @@ describe('subscribe-events', () => {
 
 describe('ponytail-config', () => {
 	let tempHome = ''
-	let homedirSpy: ReturnType<typeof vi.spyOn> | undefined
 
-	async function setupHome() {
-		tempHome = await makeTempDir('wayforge-ponytail-home-')
-		homedirSpy = vi.spyOn(os, 'homedir').mockReturnValue(tempHome)
-		vi.stubEnv('PONYTAIL_DEFAULT_MODE', '')
-	}
+	beforeEach(async () => {
+		tempHome = await createPonytailHome()
+	})
 
 	afterEach(async () => {
-		homedirSpy?.mockRestore()
-		homedirSpy = undefined
-		vi.unstubAllEnvs()
+		await destroyPonytailHome(tempHome)
 	})
 
 	function stateFile() {
@@ -303,70 +275,59 @@ describe('ponytail-config', () => {
 	}
 
 	it('env wins over the state file', async () => {
-		await setupHome()
 		writeFileSync(stateFile(), 'lite')
 		vi.stubEnv('PONYTAIL_DEFAULT_MODE', 'ultra')
 		expect(getMode()).toBe('ultra')
 	})
 
 	it('invalid env falls through to a valid state file', async () => {
-		await setupHome()
 		writeFileSync(stateFile(), 'lite')
 		vi.stubEnv('PONYTAIL_DEFAULT_MODE', 'bogus')
 		expect(getMode()).toBe('lite')
 	})
 
 	it('invalid state file falls back to full', async () => {
-		await setupHome()
 		writeFileSync(stateFile(), 'bogus')
 		expect(getMode()).toBe('full')
 	})
 
 	it('defaults to full when nothing is set', async () => {
-		await setupHome()
 		expect(getMode()).toBe('full')
 	})
 
 	it('setMode writes the state file for a valid mode', async () => {
-		await setupHome()
 		setMode('lite')
 		expect(existsSync(stateFile())).toBe(true)
 		expect(readFileSync(stateFile(), 'utf8')).toBe('lite')
 	})
 
 	it('setMode ignores invalid modes and does not overwrite existing state', async () => {
-		await setupHome()
 		setMode('lite')
 		setMode('bogus')
 		expect(readFileSync(stateFile(), 'utf8')).toBe('lite')
 	})
 
 	it('applyMode persists the first valid token', async () => {
-		await setupHome()
 		applyMode(' lite extra')
 		expect(readFileSync(stateFile(), 'utf8')).toBe('lite')
 	})
 
 	it('applyMode ignores an invalid first token', async () => {
-		await setupHome()
 		applyMode(' bogus extra')
 		expect(existsSync(stateFile())).toBe(false)
 	})
 
 	it('applyCommandMode persists the mode from /ponytail args', async () => {
-		await setupHome()
 		applyCommandMode('/ponytail ultra please')
 		expect(readFileSync(stateFile(), 'utf8')).toBe('ultra')
 	})
 
 	it('applyCommandMode handles tab-separated args', async () => {
-		await setupHome()
 		applyCommandMode('/ponytail\tlite')
 		expect(readFileSync(stateFile(), 'utf8')).toBe('lite')
 	})
 
 	it('applyCommandMode ignores non-ponytail or bare /ponytail text', async () => {
-		await setupHome()
 		applyCommandMode('/ponytailx full')
 		applyCommandMode('/ponytail')
 		applyCommandMode('just ordinary text')

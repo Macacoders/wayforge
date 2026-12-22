@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -29,15 +29,11 @@ import { server as ponytailServer } from '../../../base/plugins/ponytail/ponytai
 import { server as sessionTrackerServer } from '../../../base/plugins/session-tracker/index.js'
 import { server as tokenCounterServer } from '../../../base/plugins/token-counter/index.js'
 import { getMode } from '../../../base/plugins/ponytail/ponytail-config.js'
+import { createTempDirTracker } from '../helpers/plugin.js'
 
 let tempHome = ''
-let tempDirs: Array<string> = []
-
-async function makeTempDir(prefix: string): Promise<string> {
-	const dir = await mkdtemp(path.join(os.tmpdir(), prefix))
-	tempDirs.push(dir)
-	return dir
-}
+const tempDirs = createTempDirTracker()
+const makeTempDir = tempDirs.make
 
 beforeEach(async () => {
 	tempHome = await makeTempDir('wayforge-v1-home-')
@@ -48,11 +44,7 @@ beforeEach(async () => {
 afterEach(async () => {
 	vi.mocked(os.homedir).mockRestore()
 	vi.unstubAllEnvs()
-	const dirs = tempDirs
-	tempDirs = []
-	for (const dir of dirs) {
-		await rm(dir, { recursive: true, force: true })
-	}
+	await tempDirs.cleanup()
 })
 
 describe('V1 ponytail plugin', () => {

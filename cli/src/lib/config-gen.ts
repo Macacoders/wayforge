@@ -416,11 +416,10 @@ export function isRuntimeConfigStale(
 	) {
 		return true
 	}
-	const requiredPlugins = DEFAULT_PLUGIN_ENTRIES
 	const plugins = parsed[RUNTIME_SHAPES.opencode.keys.plugins]
 	return (
 		!Array.isArray(plugins) ||
-		requiredPlugins.some((entry) => !plugins.includes(entry))
+		DEFAULT_PLUGIN_ENTRIES.some((entry) => !plugins.includes(entry))
 	)
 }
 

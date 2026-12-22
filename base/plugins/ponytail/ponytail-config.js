@@ -53,10 +53,7 @@ export function setMode(mode) {
 
 /** Parse a mode from free-form text (first token) and persist it when valid. */
 export function applyMode(text) {
-  const mode = text.trim().split(/\s+/)[0];
-  if (isValidMode(mode)) {
-    setMode(mode);
-  }
+  setMode(text.trim().split(/\s+/)[0]);
 }
 
 /** Parse `/ponytail <args>` from command/prompt text and persist a valid mode. */

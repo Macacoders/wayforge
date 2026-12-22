@@ -100,16 +100,18 @@ function collectResiduals(
 	return found
 }
 
-/** True when a runtime pointer is a link to its canonical `.agents` target. */
-export function isValidRuntimePointer(repo: string, relPath: string): boolean {
-	if (!isPointerPath(relPath)) return false
+/** True when `relPath` is a linked directory to `.agents/<category>`. */
+export function isCanonicalPointer(
+	repo: string,
+	relPath: string,
+	category: string,
+): boolean {
 	const link = path.join(repo, relPath)
 	if (isLinkedDirectory(path.dirname(link))) return false
 	const existing = lstatIfExists(link)
 	if (!existing || (!existing.isSymbolicLink() && !existing.isDirectory())) {
 		return false
 	}
-	const category = path.basename(relPath)
 	try {
 		return pointsAt(
 			link,
@@ -118,6 +120,12 @@ export function isValidRuntimePointer(repo: string, relPath: string): boolean {
 	} catch {
 		return false
 	}
+}
+
+/** True when a runtime pointer is a link to its canonical `.agents` target. */
+export function isValidRuntimePointer(repo: string, relPath: string): boolean {
+	if (!isPointerPath(relPath)) return false
+	return isCanonicalPointer(repo, relPath, path.basename(relPath))
 }
 
 export function pointsAt(link: string, relativeTarget: string): boolean {

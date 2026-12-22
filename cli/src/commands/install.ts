@@ -64,9 +64,9 @@ import {
 } from '../lib/layout.js'
 import {
 	ensureRuntimePointers,
+	isCanonicalPointer,
 	isLinkedDirectory,
 	isValidRuntimePointer,
-	pointsAt,
 } from '../lib/pointers.js'
 import { isCleanupEligibleLegacyPath } from '../lib/legacy-cleanup.js'
 import type { InstallOptions, Runtime } from '../types.js'
@@ -194,11 +194,9 @@ export async function doInstall(
 				const selectedRuntime = runtime === options.runtime
 				// Never create a config for a runtime this repo did not install.
 				if (!selectedRuntime && !exists) continue
-				const shouldRegenerate = selectedRuntime
-					? savedForce ||
-						!exists ||
-						isRuntimeConfigStale(runtime, configPath)
-					: isRuntimeConfigStale(runtime, configPath)
+				const shouldRegenerate =
+					(selectedRuntime && (savedForce || !exists)) ||
+					isRuntimeConfigStale(runtime, configPath)
 				if (shouldRegenerate) {
 					syncGeneratedOpenCodeJsonc(
 						repo,
@@ -429,13 +427,12 @@ function removeRetiredOpenCodeCommandPointer(
 	if (!manifestPaths.includes(RETIRED_OPENCODE_COMMAND_POINTER)) {
 		return
 	}
+	if (
+		!isCanonicalPointer(repo, RETIRED_OPENCODE_COMMAND_POINTER, 'commands')
+	) {
+		return
+	}
 	const absolute = path.join(repo, RETIRED_OPENCODE_COMMAND_POINTER)
-	if (!isLinkedDirectory(absolute)) {
-		return
-	}
-	if (!pointsAt(absolute, `../${ARTIFACT_ROOT}/commands`)) {
-		return
-	}
 	if (ctx.dryRun) {
 		ctx.log(
 			`DRY-RUN: would remove retired pointer: ${RETIRED_OPENCODE_COMMAND_POINTER}`,

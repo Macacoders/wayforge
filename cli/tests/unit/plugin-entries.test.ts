@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { readFile, mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises'
+import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import fs from 'node:fs'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
 import { pluginEntriesFor } from '../../src/lib/layout.js'
+import {
+	createPonytailHome,
+	destroyPonytailHome,
+	makeEventSource,
+	makeTempDir,
+	removeTempDir,
+} from '../helpers/plugin.js'
 
 vi.mock('@opencode/plugin', () => ({
 	Plugin: { define: (definition: unknown) => definition },
@@ -40,25 +46,6 @@ import wayforgeCommandsV2, {
 } from '../../../base/plugins/wayforge-commands/index.v2.js'
 import { getMode } from '../../../base/plugins/ponytail/ponytail-config.js'
 
-/**
- * Point the real ponytail-config state file at a temp home so tests exercise
- * the production module instead of a drifting mock.
- */
-async function setupPonytailHome() {
-	const ponytailHome = await mkdtemp(
-		path.join(os.tmpdir(), 'wayforge-ponytail-'),
-	)
-	vi.spyOn(os, 'homedir').mockReturnValue(ponytailHome)
-	vi.stubEnv('PONYTAIL_DEFAULT_MODE', '')
-	return ponytailHome
-}
-
-async function teardownPonytailHome(ponytailHome: string) {
-	vi.mocked(os.homedir).mockRestore()
-	vi.unstubAllEnvs()
-	await rm(ponytailHome, { recursive: true, force: true })
-}
-
 interface HookRegistry {
 	context?: (event: unknown) => Promise<unknown>
 	prompt?: (event: unknown) => Promise<unknown>
@@ -76,22 +63,6 @@ function makeContext() {
 	return { ctx, hooks }
 }
 
-function makeEventSource(events: Array<unknown> = []) {
-	const subscriptions: Array<{ signal?: AbortSignal }> = []
-	const event = {
-		subscribe: (options: { signal?: AbortSignal }) => {
-			subscriptions.push(options)
-			return (async function* () {
-				for (const event of events) {
-					yield event
-				}
-				// Then stays pending until abort.
-			})()
-		},
-	}
-	return { event, subscriptions }
-}
-
 function makeTransform(added: Array<Record<string, unknown>>) {
 	return async (fn: (editor: { add: (t: unknown) => void }) => void) => {
 		fn({ add: (t) => added.push(t as Record<string, unknown>) })
@@ -102,11 +73,11 @@ describe('ponytail V2 setup with mock context', () => {
 	let ponytailHome = ''
 
 	beforeEach(async () => {
-		ponytailHome = await setupPonytailHome()
+		ponytailHome = await createPonytailHome()
 	})
 
 	afterEach(async () => {
-		await teardownPonytailHome(ponytailHome)
+		await destroyPonytailHome(ponytailHome)
 	})
 
 	it('registers context and prompt hooks', async () => {
@@ -232,7 +203,7 @@ describe('token-counter V2 setup with mock context', () => {
 	})
 
 	it('execute reports only the encoding header when no supported files match', async () => {
-		const root = await mkdtemp(path.join(os.tmpdir(), 'wayforge-tok-'))
+		const root = await makeTempDir('wayforge-tok-')
 		try {
 			await writeFile(path.join(root, 'image.png'), 'binary', 'utf8')
 			const { ctx, added } = makeToolContext(root)
@@ -243,7 +214,7 @@ describe('token-counter V2 setup with mock context', () => {
 			const result = await execute({ paths: ['image.png'] })
 			expect(result.content).toBe('Encoding: cl100k_base')
 		} finally {
-			await rm(root, { recursive: true, force: true })
+			await removeTempDir(root)
 		}
 	})
 })
@@ -598,17 +569,13 @@ describe('wayforge-commands V2 setup with mock context', () => {
 	async function makeCommandsDir(
 		files: Record<string, string>,
 	): Promise<string> {
-		const root = await mkdtemp(path.join(os.tmpdir(), 'wayforge-cmds-'))
+		const root = await makeTempDir('wayforge-cmds-')
 		const dir = path.join(root, '.agents', 'commands')
 		await mkdir(dir, { recursive: true })
 		for (const [name, content] of Object.entries(files)) {
 			await writeFile(path.join(dir, name), content, 'utf8')
 		}
 		return root
-	}
-
-	async function cleanupDir(root: string) {
-		await rm(root, { recursive: true, force: true })
 	}
 
 	function makeCommandsContext(directory: string, withTransform = true) {
@@ -651,7 +618,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			expect(added[0]!.description).toBe('Test command description.')
 			expect(typeof added[0]!.execute).toBe('function')
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -686,7 +653,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 				wayforge: { command: 'alpha', arguments: 'extra args' },
 			})
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -712,7 +679,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 				wayforge: { command: 'plain', arguments: 'appended args' },
 			})
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -728,12 +695,12 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			expect(switched).toEqual([{ sessionID: 's3', agent: 'planner' }])
 			expect(prompted).toHaveLength(1)
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
 	it('fails safe when the commands directory is missing', async () => {
-		const root = await mkdtemp(path.join(os.tmpdir(), 'wayforge-empty-'))
+		const root = await makeTempDir('wayforge-empty-')
 		try {
 			const { ctx, added } = makeCommandsContext(root)
 			await expect(
@@ -741,7 +708,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			).resolves.toEqual({})
 			expect(added).toHaveLength(0)
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -754,7 +721,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			).resolves.toEqual({})
 			expect(added).toHaveLength(0)
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -772,7 +739,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			expect(added).toHaveLength(1)
 			expect(added[0]!.name).toBe('good')
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -797,7 +764,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			expect(submitted.text).toContain('Run the test command with:')
 			expect(submitted.text).toContain('args here')
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -816,7 +783,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			expect(added).toHaveLength(1)
 			expect(added[0]!.name).toBe('good')
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -838,7 +805,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			await execute({ sessionID: 's-multi', prompt: { text: 'abc' } })
 			expect(prompted[0]!.text).toBe('First abc then abc')
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -860,7 +827,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			await execute({ sessionID: 's-plain', prompt: { text: '   ' } })
 			expect(prompted[0]!.text).toBe('Plain body')
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -883,7 +850,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			expect(switched).toHaveLength(0)
 			expect(prompted).toHaveLength(1)
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -902,7 +869,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 				execute({ sessionID: 's-throw', prompt: { text: 'x' } }),
 			).resolves.toBeUndefined()
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -922,7 +889,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			).resolves.toBeUndefined()
 			expect(prompted).toHaveLength(0)
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -945,7 +912,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 				wayforgeCommandsV2.setup(ctx as never),
 			).resolves.toEqual({})
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 
@@ -961,7 +928,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			expect(switched).toHaveLength(0)
 			expect(prompted).toHaveLength(0)
 		} finally {
-			await cleanupDir(root)
+			await removeTempDir(root)
 		}
 	})
 })
@@ -994,11 +961,11 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 	let ponytailHome = ''
 
 	beforeEach(async () => {
-		ponytailHome = await setupPonytailHome()
+		ponytailHome = await createPonytailHome()
 	})
 
 	afterEach(async () => {
-		await teardownPonytailHome(ponytailHome)
+		await destroyPonytailHome(ponytailHome)
 	})
 
 	it('sets the mode from metadata for valid modes', async () => {
