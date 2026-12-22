@@ -12,18 +12,22 @@ import { Plugin } from "@opencode/plugin";
 //   (`prompt.text`); when the body has no placeholder, non-empty arguments are
 //   appended after a blank line.
 // - Frontmatter `agent:` switches the session agent before submitting.
+// - Model precedence mirrors native OpenCode commands: frontmatter `model:`
+//   (provider/model[#variant]) overrides the selected agent's configured model,
+//   which overrides the current session model. The resolved model is applied
+//   with `ctx.session.switchModel` before the prompt.
 // - The submission carries `metadata.wayforge.{command,arguments}` so prompt
 //   hooks (ponytail mode, session-tracker counting) can react without parsing
 //   the rendered text. Files/agents/skills on the prompt are preserved via
 //   spread of the incoming prompt.
 
 /**
- * Minimal frontmatter parser for command templates. Only `description` and
- * `agent` are consumed; no YAML dependency. Returns null for malformed files
- * so setup can skip them without crashing.
+ * Minimal frontmatter parser for command templates. Only `description`,
+ * `agent`, and optional `model` are consumed; no YAML dependency. Returns null
+ * for malformed files so setup can skip them without crashing.
  *
  * @param {string} file - Absolute path to a `.md` command template.
- * @returns {{ name: string, description: string, agent: string, body: string } | null}
+ * @returns {{ name: string, description: string, agent: string, model: string, body: string } | null}
  */
 export function parseTemplate(file) {
   try {
@@ -55,7 +59,68 @@ export function parseTemplate(file) {
     if (!name || !description || !body) {
       return null;
     }
-    return { name, description, agent: data.agent || "", body };
+    return {
+      name,
+      description,
+      agent: data.agent || "",
+      model: data.model || "",
+      body,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parse an OpenCode model reference (`provider/model[#variant]`) into the
+ * Model.Ref shape used by `ctx.session.switchModel`. Returns null for invalid
+ * values so malformed frontmatter never switches the session model.
+ */
+export function parseModelRef(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const hash = trimmed.indexOf("#");
+  const base = hash === -1 ? trimmed : trimmed.slice(0, hash);
+  const variant = hash === -1 ? undefined : trimmed.slice(hash + 1);
+  if (hash !== -1 && (!variant || variant.includes("#"))) return null;
+  const slash = base.indexOf("/");
+  if (slash <= 0 || slash === base.length - 1) return null;
+  const providerID = base.slice(0, slash);
+  const id = base.slice(slash + 1);
+  if (providerID.includes("/") || id.includes("#")) return null;
+  const ref = { providerID, id };
+  if (variant) ref.variant = variant;
+  return ref;
+}
+
+/** Normalize an agent's resolved model (object or string) to Model.Ref. */
+function normalizeAgentModel(model) {
+  if (typeof model === "string") return parseModelRef(model);
+  if (!model || typeof model !== "object") return null;
+  const providerID = model.providerID;
+  const id = model.id ?? model.model;
+  if (typeof providerID !== "string" || typeof id !== "string") return null;
+  const ref = { providerID, id };
+  if (typeof model.variant === "string" && model.variant) {
+    ref.variant = model.variant;
+  }
+  return ref;
+}
+
+/**
+ * Resolve the command's model with native precedence: explicit frontmatter
+ * `model:` (invalid values do not fall back), otherwise the configured model
+ * of the command's `agent:`, otherwise null (keep the current session model).
+ */
+async function resolveCommandModel(ctx, template) {
+  const explicit = typeof template.model === "string" ? template.model.trim() : "";
+  if (explicit) return parseModelRef(explicit);
+  if (!template.agent || typeof ctx?.agent?.get !== "function") return null;
+  try {
+    const result = await ctx.agent.get({ agentID: template.agent });
+    const agent = result?.data ?? result;
+    return normalizeAgentModel(agent?.model);
   } catch {
     return null;
   }
@@ -63,8 +128,8 @@ export function parseTemplate(file) {
 
 /**
  * Execute a registered command: render the template, optionally switch the
- * session agent, and submit the prompt with wayforge metadata attached.
- * Non-fatal on any error.
+ * session agent and model, and submit the prompt with wayforge metadata
+ * attached. Non-fatal on any error.
  */
 async function executeCommand(ctx, template, context) {
   try {
@@ -82,8 +147,14 @@ async function executeCommand(ctx, template, context) {
       text = template.body;
     }
 
+    const model = sessionID ? await resolveCommandModel(ctx, template) : null;
+
     if (template.agent && sessionID && ctx?.session?.switchAgent) {
       await ctx.session.switchAgent({ sessionID, agent: template.agent });
+    }
+
+    if (sessionID && model && ctx?.session?.switchModel) {
+      await ctx.session.switchModel({ sessionID, model });
     }
 
     if (sessionID && ctx?.session?.prompt) {

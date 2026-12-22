@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `wayforge-commands` now restores native command model resolution on OpenCode V2: optional frontmatter `model:` overrides the command agent's configured model, which overrides the current session model; the resolved model is applied via `ctx.session.switchModel` before prompting, keeping `agent: delivery` commands on delivery's model when planner/delivery differ (Issue #279).
 - Kilo Code `openai-compatible` requests no longer fail with `Unrecognized request argument supplied: permissions`: shared agents no longer carry the V2 `permissions:` frontmatter key that Kilo forwarded to the provider as `options.permissions` (Issue #279).
 - Kilo Code now accepts the generated `kilo.jsonc`: the `skills` entry uses Kilo's `{ "paths": ["..."] }` shape instead of the OpenCode array, which Kilo rejected as `ConfigInvalidError`. `opencode.jsonc` keeps the array form.
 

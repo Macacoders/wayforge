@@ -52,6 +52,7 @@ import sessionTrackerV2 from '../../../base/plugins/session-tracker/index.v2.js'
 import wayforgeUpdateV2 from '../../../base/plugins/wayforge-update/index.v2.js'
 import wayforgeCommandsV2, {
 	parseTemplate,
+	parseModelRef,
 } from '../../../base/plugins/wayforge-commands/index.v2.js'
 import { getMode } from '../../../base/plugins/ponytail/ponytail-config.js'
 
@@ -590,7 +591,10 @@ describe('wayforge-commands V2 setup with mock context', () => {
 	function makeCommandsContext(directory: string, withTransform = true) {
 		const added: Array<Record<string, unknown>> = []
 		const switched: Array<Record<string, unknown>> = []
+		const modelSwitched: Array<Record<string, unknown>> = []
+		const agentGets: Array<Record<string, unknown>> = []
 		const prompted: Array<Record<string, unknown>> = []
+		const order: string[] = []
 		const ctx = {
 			location: { directory },
 			...(withTransform
@@ -600,16 +604,36 @@ describe('wayforge-commands V2 setup with mock context', () => {
 						},
 					}
 				: {}),
+			agent: {
+				get: async (options: Record<string, unknown>) => {
+					agentGets.push(options)
+					return { data: {} }
+				},
+			},
 			session: {
 				switchAgent: async (options: unknown) => {
 					switched.push(options as Record<string, unknown>)
+					order.push('switchAgent')
+				},
+				switchModel: async (options: unknown) => {
+					modelSwitched.push(options as Record<string, unknown>)
+					order.push('switchModel')
 				},
 				prompt: async (options: unknown) => {
 					prompted.push(options as Record<string, unknown>)
+					order.push('prompt')
 				},
 			},
 		}
-		return { ctx, added, switched, prompted }
+		return {
+			ctx,
+			added,
+			switched,
+			modelSwitched,
+			agentGets,
+			prompted,
+			order,
+		}
 	}
 
 	it('registers one command per .md template with name and description', async () => {
@@ -678,12 +702,327 @@ describe('wayforge-commands V2 setup with mock context', () => {
 
 	it('execute switches the session agent when frontmatter declares agent:', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		const { ctx, added, switched, prompted } = makeCommandsContext(root)
+		const { ctx, added, switched, modelSwitched, agentGets, prompted } =
+			makeCommandsContext(root)
 		await wayforgeCommandsV2.setup(ctx as never)
 		const execute = added[0]!.execute as (context: unknown) => Promise<void>
 		await execute({ sessionID: 's3', prompt: { text: '' } })
+		expect(agentGets).toEqual([{ agentID: 'planner' }])
 		expect(switched).toEqual([{ sessionID: 's3', agent: 'planner' }])
+		expect(modelSwitched).toHaveLength(0)
 		expect(prompted).toHaveLength(1)
+	})
+
+	it('parses model references as provider/model[#variant]', () => {
+		expect(parseModelRef('openai/gpt-6-sol')).toEqual({
+			providerID: 'openai',
+			id: 'gpt-6-sol',
+		})
+		expect(parseModelRef('openai/gpt-6-sol#high')).toEqual({
+			providerID: 'openai',
+			id: 'gpt-6-sol',
+			variant: 'high',
+		})
+		expect(parseModelRef('openai-compatible/kimi-k2.6')).toEqual({
+			providerID: 'openai-compatible',
+			id: 'kimi-k2.6',
+		})
+		expect(parseModelRef('  openrouter/meta/llama-3#low  ')).toEqual({
+			providerID: 'openrouter',
+			id: 'meta/llama-3',
+			variant: 'low',
+		})
+		for (const invalid of [
+			'',
+			'no-slash',
+			'/model',
+			'provider/',
+			'provider/model#',
+			'provider/model#a#b',
+		]) {
+			expect(parseModelRef(invalid), invalid).toBeNull()
+		}
+	})
+
+	it('parses optional model frontmatter and defaults it to empty', async () => {
+		const withModel = [
+			'---',
+			'description: Model command.',
+			'agent: planner',
+			'model: openai/gpt-6-sol#high',
+			'---',
+			'',
+			'Run $ARGUMENTS',
+		].join('\n')
+		const root = await makeCommandsDir({
+			'model.md': withModel,
+			'plain.md': TEMPLATE,
+		})
+		expect(
+			parseTemplate(
+				path.join(root, '.agents', 'commands', 'model.md'),
+			)?.model,
+		).toBe('openai/gpt-6-sol#high')
+		expect(
+			parseTemplate(
+				path.join(root, '.agents', 'commands', 'plain.md'),
+			)?.model,
+		).toBe('')
+	})
+
+	it('apply explicit command model before agent model and prompt', async () => {
+		const modelTemplate = [
+			'---',
+			'description: Explicit model command.',
+			'agent: delivery',
+			'model: openai/gpt-6-sol#high',
+			'---',
+			'',
+			'Run $ARGUMENTS',
+		].join('\n')
+		const root = await makeCommandsDir({ 'model.md': modelTemplate })
+		const { ctx, added, switched, modelSwitched, agentGets, prompted, order } =
+			makeCommandsContext(root)
+		ctx.agent.get = async (options: Record<string, unknown>) => {
+			agentGets.push(options)
+			return {
+				data: { model: { providerID: 'anthropic', id: 'claude-sonnet' } },
+			}
+		}
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({
+			sessionID: 's-model',
+			prompt: { text: 'args', files: ['a.ts'], agents: ['code'] },
+			delivery: 'chat',
+		})
+		expect(agentGets).toHaveLength(0)
+		expect(switched).toEqual([{ sessionID: 's-model', agent: 'delivery' }])
+		expect(modelSwitched).toEqual([
+			{
+				sessionID: 's-model',
+				model: {
+					providerID: 'openai',
+					id: 'gpt-6-sol',
+					variant: 'high',
+				},
+			},
+		])
+		expect(prompted).toHaveLength(1)
+		expect(prompted[0]!.text).toContain('args')
+		expect(prompted[0]!.metadata).toEqual({
+			wayforge: { command: 'model', arguments: 'args' },
+		})
+		expect(prompted[0]!.files).toEqual(['a.ts'])
+		expect(prompted[0]!.agents).toEqual(['code'])
+		expect(prompted[0]!.delivery).toBe('chat')
+		expect(order).toEqual(['switchAgent', 'switchModel', 'prompt'])
+	})
+
+	it('apply explicit model without agent before prompt', async () => {
+		const modelOnly = [
+			'---',
+			'description: Model only command.',
+			'model: openai/gpt-6-sol',
+			'---',
+			'',
+			'Run $ARGUMENTS',
+		].join('\n')
+		const root = await makeCommandsDir({ 'model-only.md': modelOnly })
+		const { ctx, added, switched, modelSwitched, agentGets, prompted, order } =
+			makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's-model-only', prompt: { text: 'x' } })
+		expect(agentGets).toHaveLength(0)
+		expect(switched).toHaveLength(0)
+		expect(modelSwitched).toEqual([
+			{
+				sessionID: 's-model-only',
+				model: { providerID: 'openai', id: 'gpt-6-sol' },
+			},
+		])
+		expect(prompted).toHaveLength(1)
+		expect(order).toEqual(['switchModel', 'prompt'])
+	})
+
+	it('apply the command agent configured model when no model frontmatter', async () => {
+		const deliveryTemplate = TEMPLATE.replace('agent: planner', 'agent: delivery')
+		const root = await makeCommandsDir({ 'alpha.md': deliveryTemplate })
+		const { ctx, added, switched, modelSwitched, agentGets, prompted } =
+			makeCommandsContext(root)
+		ctx.agent.get = async (options: Record<string, unknown>) => {
+			agentGets.push(options)
+			return {
+				data: {
+					model: {
+						providerID: 'openai',
+						id: 'gpt-6-luna',
+						variant: 'low',
+					},
+				},
+			}
+		}
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's-agent-model', prompt: { text: '' } })
+		expect(agentGets).toEqual([{ agentID: 'delivery' }])
+		expect(switched).toEqual([
+			{ sessionID: 's-agent-model', agent: 'delivery' },
+		])
+		expect(modelSwitched).toEqual([
+			{
+				sessionID: 's-agent-model',
+				model: {
+					providerID: 'openai',
+					id: 'gpt-6-luna',
+					variant: 'low',
+				},
+			},
+		])
+		expect(prompted).toHaveLength(1)
+	})
+
+	it('does not fall back to the agent model for invalid command model', async () => {
+		const badModel = [
+			'---',
+			'description: Bad model command.',
+			'agent: delivery',
+			'model: invalid-model',
+			'---',
+			'',
+			'Run $ARGUMENTS',
+		].join('\n')
+		const root = await makeCommandsDir({ 'bad.md': badModel })
+		const { ctx, added, modelSwitched, agentGets, prompted } =
+			makeCommandsContext(root)
+		ctx.agent.get = async (options: Record<string, unknown>) => {
+			agentGets.push(options)
+			return { data: { model: { providerID: 'openai', id: 'gpt-6-luna' } } }
+		}
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's-bad', prompt: { text: 'x' } })
+		expect(agentGets).toHaveLength(0)
+		expect(modelSwitched).toHaveLength(0)
+		expect(prompted).toHaveLength(1)
+	})
+
+	it.each([
+		[
+			'data-wrapped object',
+			{ data: { model: { providerID: 'openai', id: 'gpt-6-luna' } } },
+			{ providerID: 'openai', id: 'gpt-6-luna' },
+		],
+		[
+			'direct object',
+			{ model: { providerID: 'openai', id: 'gpt-6-luna' } },
+			{ providerID: 'openai', id: 'gpt-6-luna' },
+		],
+		[
+			'string',
+			{ data: { model: 'openai/gpt-6-luna#low' } },
+			{ providerID: 'openai', id: 'gpt-6-luna', variant: 'low' },
+		],
+	])('resolves agent model from %s result', async (_label, getResult, expectedModel) => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		const { ctx, added, modelSwitched, prompted } = makeCommandsContext(root)
+		ctx.agent.get = (async () => getResult) as never
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's-agent-shape', prompt: { text: 'x' } })
+		expect(modelSwitched).toEqual([
+			{ sessionID: 's-agent-shape', model: expectedModel },
+		])
+		expect(prompted).toHaveLength(1)
+	})
+
+	it('skips model switching when switchModel is unavailable or agent API is absent', async () => {
+		const modelOnly = [
+			'---',
+			'description: Model only.',
+			'model: openai/gpt-6-sol',
+			'---',
+			'',
+			'Run',
+		].join('\n')
+		const root = await makeCommandsDir({ 'model-only.md': modelOnly })
+		const first = makeCommandsContext(root)
+		first.ctx.session.switchModel = undefined as never
+		await wayforgeCommandsV2.setup(first.ctx as never)
+		const executeFirst = first.added[0]!.execute as (
+			context: unknown,
+		) => Promise<void>
+		await expect(
+			executeFirst({ sessionID: 's-no-switch-model', prompt: { text: '' } }),
+		).resolves.toBeUndefined()
+		expect(first.modelSwitched).toHaveLength(0)
+		expect(first.prompted).toHaveLength(1)
+
+		const secondRoot = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		const second = makeCommandsContext(secondRoot)
+		;(second.ctx as Record<string, unknown>).agent = undefined
+		await wayforgeCommandsV2.setup(second.ctx as never)
+		const executeSecond = second.added[0]!.execute as (
+			context: unknown,
+		) => Promise<void>
+		await executeSecond({ sessionID: 's-no-agent-api', prompt: { text: 'x' } })
+		expect(second.agentGets).toHaveLength(0)
+		expect(second.modelSwitched).toHaveLength(0)
+		expect(second.switched).toEqual([
+			{ sessionID: 's-no-agent-api', agent: 'planner' },
+		])
+		expect(second.prompted).toHaveLength(1)
+	})
+
+	it('skips model switch and prompt when switchAgent throws', async () => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		const { ctx, added, modelSwitched, prompted } =
+			makeCommandsContext(root)
+		ctx.agent.get = async () => ({
+			data: { model: { providerID: 'openai', id: 'gpt-6-luna' } },
+		})
+		ctx.session.switchAgent = async () => {
+			throw new Error('switch agent boom')
+		}
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await expect(
+			execute({ sessionID: 's-agent-throw-model', prompt: { text: 'x' } }),
+		).resolves.toBeUndefined()
+		expect(modelSwitched).toHaveLength(0)
+		expect(prompted).toHaveLength(0)
+	})
+
+	it('is non-fatal when resolve model or switchModel throws', async () => {
+		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		const { ctx, added, modelSwitched, prompted } =
+			makeCommandsContext(root)
+		ctx.agent.get = async () => {
+			throw new Error('agent lookup boom')
+		}
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's-model-throw', prompt: { text: 'x' } })
+		expect(modelSwitched).toHaveLength(0)
+		expect(prompted).toHaveLength(1)
+
+		const secondRoot = await makeCommandsDir({ 'alpha.md': TEMPLATE })
+		const second = makeCommandsContext(secondRoot)
+		second.ctx.agent.get = async () => ({
+			data: { model: { providerID: 'openai', id: 'gpt-6-luna' } },
+		})
+		second.ctx.session.switchModel = async () => {
+			throw new Error('switch model boom')
+		}
+		await wayforgeCommandsV2.setup(second.ctx as never)
+		const executeSecond = second.added[0]!.execute as (
+			context: unknown,
+		) => Promise<void>
+		await expect(
+			executeSecond({ sessionID: 's-switch-model-throw', prompt: { text: 'x' } }),
+		).resolves.toBeUndefined()
+		expect(second.prompted).toHaveLength(0)
 	})
 
 	it('fails safe when the commands directory is missing', async () => {
@@ -849,11 +1188,14 @@ describe('wayforge-commands V2 setup with mock context', () => {
 
 	it('execute does nothing without a sessionID', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		const { ctx, added, switched, prompted } = makeCommandsContext(root)
+		const { ctx, added, switched, modelSwitched, agentGets, prompted } =
+			makeCommandsContext(root)
 		await wayforgeCommandsV2.setup(ctx as never)
 		const execute = added[0]!.execute as (context: unknown) => Promise<void>
 		await execute({ prompt: { text: 'x' } })
+		expect(agentGets).toHaveLength(0)
 		expect(switched).toHaveLength(0)
+		expect(modelSwitched).toHaveLength(0)
 		expect(prompted).toHaveLength(0)
 	})
 })
