@@ -399,24 +399,34 @@ export function isRuntimeConfigStale(
 	}
 	// Strip the managed header comment line; the body is plain JSON.
 	const body = content.split('\n').slice(1).join('\n')
-	let parsed: Record<string, unknown>
+	let parsed: unknown
 	try {
-		parsed = JSON.parse(body) as Record<string, unknown>
+		parsed = JSON.parse(body)
 	} catch {
 		return true
 	}
+	// Valid JSON that is not a plain object (e.g. `null`, `true`, `42`, or an
+	// array) cannot carry the required keys; treat it as stale.
+	if (
+		typeof parsed !== 'object' ||
+		parsed === null ||
+		Array.isArray(parsed)
+	) {
+		return true
+	}
+	const config = parsed as Record<string, unknown>
 	// Required native V2 keys for OpenCode and the V1 singular keys for
 	// kilocode come from the descriptor; Kilo stays V1, revisit if it ships
 	// V2 (issue #277).
 	const requiredKeys = Object.values(RUNTIME_SHAPES.opencode.keys)
 	const legacyKeys = Object.values(RUNTIME_SHAPES.kilocode.keys)
 	if (
-		requiredKeys.some((key) => !Object.hasOwn(parsed, key)) ||
-		legacyKeys.some((key) => Object.hasOwn(parsed, key))
+		requiredKeys.some((key) => !Object.hasOwn(config, key)) ||
+		legacyKeys.some((key) => Object.hasOwn(config, key))
 	) {
 		return true
 	}
-	const plugins = parsed[RUNTIME_SHAPES.opencode.keys.plugins]
+	const plugins = config[RUNTIME_SHAPES.opencode.keys.plugins]
 	return (
 		!Array.isArray(plugins) ||
 		DEFAULT_PLUGIN_ENTRIES.some((entry) => !plugins.includes(entry))

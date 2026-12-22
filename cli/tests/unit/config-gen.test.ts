@@ -1100,6 +1100,14 @@ describe('isRuntimeConfigStale', () => {
 		}
 	})
 
+	it('returns true for non-object JSON literals like null, true, and numbers', () => {
+		for (const content of [`null`, `true`, `42`]) {
+			const file = writeManagedConfig(content)
+			expect(() => isRuntimeConfigStale('opencode', file)).not.toThrow()
+			expect(isRuntimeConfigStale('opencode', file)).toBe(true)
+		}
+	})
+
 	it('returns true when plugins is not an array', () => {
 		const file = writeManagedConfig(
 			`{ "agents": {}, "providers": {}, "plugins": {}, "permissions": {}, "skills": [] }`,
