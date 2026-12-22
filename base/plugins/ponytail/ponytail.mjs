@@ -1,4 +1,4 @@
-import { applyMode, getMode } from "./ponytail-config.js";
+import { applyCommandMode, getMode } from "./ponytail-config.js";
 import { buildInstructions, HEADING } from "./ponytail-instructions.js";
 
 export async function server(input) {
@@ -48,10 +48,7 @@ export async function server(input) {
 
     "command.execute.before": async (input, output) => {
       try {
-        const match = (input.command || "").match(/^\/ponytail\s+(.*)$/);
-        if (match) {
-          applyMode(match[1]);
-        }
+        applyCommandMode(input.command);
       } catch {
         // ignore command hook errors
       }

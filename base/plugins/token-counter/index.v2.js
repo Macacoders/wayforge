@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin";
-import { DEFAULT_ENCODING, summarizeTokenFiles } from "./count-tokens.js";
+import { summarizeTokenFiles } from "./count-tokens.js";
+import { DEFAULT_ENCODING } from "../lib/file-scan.js";
 
 // OpenCode 2.x entrypoint (V2 plugin SDK). Mirrors V1 index.js semantics
 // (count_tokens tool) without zod: tool args are plain JSON Schema objects.

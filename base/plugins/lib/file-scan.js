@@ -65,17 +65,12 @@ export function collectFiles(patterns) {
   return [...files].sort();
 }
 
-export function formatResults(
-  results,
-  total,
-  fileCount,
-  encoding = DEFAULT_ENCODING,
-) {
-  if (results.length === 0) return `Encoding: ${encoding}`;
+export function formatResults(results, total) {
+  if (results.length === 0) return `Encoding: ${DEFAULT_ENCODING}`;
 
   const headers = ["File", "Tokens"];
   const rows = results.map(([file, count]) => [file, count.toLocaleString()]);
-  rows.push([`Total (${fileCount} files):`, total.toLocaleString()]);
+  rows.push([`Total (${results.length} files):`, total.toLocaleString()]);
 
-  return renderTable(headers, rows) + `\nEncoding: ${encoding}`;
+  return renderTable(headers, rows) + `\nEncoding: ${DEFAULT_ENCODING}`;
 }

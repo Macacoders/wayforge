@@ -60,14 +60,19 @@ export interface RuntimeShape {
 	minimumOpenCodeMajor?: number
 }
 
-export function pluginEntry(name: string, file?: string): string {
+function pluginEntry(name: string, file?: string): string {
 	return file
 		? `./${ARTIFACT_ROOT}/plugins/${name}/${file}`
 		: `./${ARTIFACT_ROOT}/plugins/${name}`
 }
 
 /** Plugins registered by default; #273 owns `--plugins` selection. */
-export const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
+const DEFAULT_PLUGIN_NAMES = ['ponytail', 'wayforge-commands'] as const
+
+/** Resolved default plugin entries shared by config emission and staleness checks. */
+export const DEFAULT_PLUGIN_ENTRIES = DEFAULT_PLUGIN_NAMES.map((name) =>
+	pluginEntry(name),
+)
 
 /** Runtime-specific config shape data; the single source of truth. */
 export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
@@ -81,7 +86,7 @@ export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 			permissions: 'permissions',
 		},
 		pluginEntries: [
-			...DEFAULT_PLUGIN_NAMES.map((name) => pluginEntry(name)),
+			...DEFAULT_PLUGIN_ENTRIES,
 			pluginEntry('session-tracker'),
 			pluginEntry('token-counter'),
 			pluginEntry('wayforge-update'),

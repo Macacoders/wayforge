@@ -5,13 +5,12 @@ import { ensureDir, rm, writeFile } from './files.js'
 import type { Provider, Runtime } from '../types.js'
 import { validateFreeTierRuntime, resolveDefaultModels } from './providers.js'
 import {
-	DEFAULT_PLUGIN_NAMES,
+	DEFAULT_PLUGIN_ENTRIES,
 	LEGACY_ARTIFACT_ROOT,
 	PLUGIN_ENTRY,
 	RUNTIME_SHAPES,
 	SKILLS_CONFIG_PATH,
 	configFileFor,
-	pluginEntry,
 	schemaUrlFor,
 	sourceDirFor,
 } from './layout.js'
@@ -193,14 +192,6 @@ export function buildAgentBlockJson(
 	)
 }
 
-/**
- * Plugin entries for the OpenCode V2 default registration. Kilo output still
- * uses the hardcoded `PLUGIN_ENTRY` in the V1 template path.
- */
-function defaultPluginEntries(): string[] {
-	return DEFAULT_PLUGIN_NAMES.map((name) => pluginEntry(name))
-}
-
 /** Translate a V1 model fragment into the native V2 `Config.ModelEncoded`. */
 function transformModelV2(
 	model: Record<string, unknown>,
@@ -324,7 +315,7 @@ export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 			share: 'disabled',
 			[keys.agents]: buildAgentsV2(opts.selected, opts.sourceDir),
 			[keys.providers]: buildProvidersV2(opts.selected, opts.sourceDir),
-			[keys.plugins]: defaultPluginEntries(),
+			[keys.plugins]: [...DEFAULT_PLUGIN_ENTRIES],
 			skills: [SKILLS_CONFIG_PATH],
 			[keys.permissions]: [
 				{ action: 'skill', resource: '*', effect: 'allow' },
@@ -420,16 +411,12 @@ export function isRuntimeConfigStale(
 	const requiredKeys = Object.values(RUNTIME_SHAPES.opencode.keys)
 	const legacyKeys = Object.values(RUNTIME_SHAPES.kilocode.keys)
 	if (
-		requiredKeys.some(
-			(key) => !Object.prototype.hasOwnProperty.call(parsed, key),
-		) ||
-		legacyKeys.some((key) =>
-			Object.prototype.hasOwnProperty.call(parsed, key),
-		)
+		requiredKeys.some((key) => !Object.hasOwn(parsed, key)) ||
+		legacyKeys.some((key) => Object.hasOwn(parsed, key))
 	) {
 		return true
 	}
-	const requiredPlugins = defaultPluginEntries()
+	const requiredPlugins = DEFAULT_PLUGIN_ENTRIES
 	const plugins = parsed[RUNTIME_SHAPES.opencode.keys.plugins]
 	return (
 		!Array.isArray(plugins) ||

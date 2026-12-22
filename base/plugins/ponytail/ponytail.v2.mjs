@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin";
-import { applyMode, getMode } from "./ponytail-config.js";
+import { applyCommandMode, applyMode, getMode } from "./ponytail-config.js";
 import { buildInstructions, HEADING } from "./ponytail-instructions.js";
 
 /** Wrap a hook body so plugin errors never reach the host. */
@@ -67,8 +67,7 @@ export default Plugin.define({
 
           // Raw fallback: a leading /ponytail <mode> in the prompt text.
           const text = event?.prompt?.text || event?.text || "";
-          const fallback = /^\/ponytail\s+(.*)$/.exec(text);
-          if (fallback) applyMode(fallback[1]);
+          applyCommandMode(text);
         }),
       );
     } catch {

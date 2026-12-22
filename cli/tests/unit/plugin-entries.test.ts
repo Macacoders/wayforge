@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFile, mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises'
+import fs from 'node:fs'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,28 +10,6 @@ import { pluginEntriesFor } from '../../src/lib/layout.js'
 vi.mock('@opencode/plugin', () => ({
 	Plugin: { define: (definition: unknown) => definition },
 }))
-
-vi.mock(
-	'../../../base/plugins/ponytail/ponytail-config.js',
-	async (importOriginal) => {
-		const actual =
-			await importOriginal<
-				typeof import('../../../base/plugins/ponytail/ponytail-config.js')
-			>()
-		// Production applyMode closes over the real module-internal setMode, so
-		// the mock must reimplement it to route through the mocked setMode.
-		const setMode = vi.fn()
-		return {
-			getMode: vi.fn(() => 'full'),
-			setMode,
-			isValidMode: actual.isValidMode,
-			applyMode: (text: string) => {
-				const mode = text.trim().split(/\s+/)[0]
-				if (actual.isValidMode(mode)) setMode(mode)
-			},
-		}
-	},
-)
 
 vi.mock(
 	'../../../base/plugins/ponytail/ponytail-instructions.js',
@@ -59,13 +38,26 @@ import wayforgeUpdateV2 from '../../../base/plugins/wayforge-update/index.v2.js'
 import wayforgeCommandsV2, {
 	parseTemplate,
 } from '../../../base/plugins/wayforge-commands/index.v2.js'
-import {
-	getMode,
-	setMode,
-} from '../../../base/plugins/ponytail/ponytail-config.js'
+import { getMode } from '../../../base/plugins/ponytail/ponytail-config.js'
 
-const mockedGetMode = vi.mocked(getMode)
-const mockedSetMode = vi.mocked(setMode)
+/**
+ * Point the real ponytail-config state file at a temp home so tests exercise
+ * the production module instead of a drifting mock.
+ */
+async function setupPonytailHome() {
+	const ponytailHome = await mkdtemp(
+		path.join(os.tmpdir(), 'wayforge-ponytail-'),
+	)
+	vi.spyOn(os, 'homedir').mockReturnValue(ponytailHome)
+	vi.stubEnv('PONYTAIL_DEFAULT_MODE', '')
+	return ponytailHome
+}
+
+async function teardownPonytailHome(ponytailHome: string) {
+	vi.mocked(os.homedir).mockRestore()
+	vi.unstubAllEnvs()
+	await rm(ponytailHome, { recursive: true, force: true })
+}
 
 interface HookRegistry {
 	context?: (event: unknown) => Promise<unknown>
@@ -107,9 +99,14 @@ function makeTransform(added: Array<Record<string, unknown>>) {
 }
 
 describe('ponytail V2 setup with mock context', () => {
-	beforeEach(() => {
-		vi.clearAllMocks()
-		mockedGetMode.mockReturnValue('full')
+	let ponytailHome = ''
+
+	beforeEach(async () => {
+		ponytailHome = await setupPonytailHome()
+	})
+
+	afterEach(async () => {
+		await teardownPonytailHome(ponytailHome)
 	})
 
 	it('registers context and prompt hooks', async () => {
@@ -137,7 +134,7 @@ describe('ponytail V2 setup with mock context', () => {
 	})
 
 	it('context hook does not inject when mode is off', async () => {
-		mockedGetMode.mockReturnValue('off')
+		vi.stubEnv('PONYTAIL_DEFAULT_MODE', 'off')
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
 		const event = { system: [{ type: 'text', text: 'base prompt' }] }
@@ -149,16 +146,16 @@ describe('ponytail V2 setup with mock context', () => {
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
 		await hooks.prompt!({ prompt: { text: '/ponytail ultra please' } })
-		expect(mockedSetMode).toHaveBeenCalledWith('ultra')
+		expect(getMode()).toBe('ultra')
 	})
 
 	it('prompt hook ignores non-ponytail prompts and invalid modes', async () => {
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
 		await hooks.prompt!({ prompt: { text: 'just a normal prompt' } })
-		expect(mockedSetMode).not.toHaveBeenCalled()
+		expect(getMode()).toBe('full')
 		await hooks.prompt!({ prompt: { text: '/ponytail bogus' } })
-		expect(mockedSetMode).not.toHaveBeenCalled()
+		expect(getMode()).toBe('full')
 	})
 })
 
@@ -703,9 +700,14 @@ describe('base/commands template invariants', () => {
 })
 
 describe('ponytail V2 prompt hook with wayforge metadata', () => {
-	beforeEach(() => {
-		vi.clearAllMocks()
-		mockedGetMode.mockReturnValue('full')
+	let ponytailHome = ''
+
+	beforeEach(async () => {
+		ponytailHome = await setupPonytailHome()
+	})
+
+	afterEach(async () => {
+		await teardownPonytailHome(ponytailHome)
 	})
 
 	it('sets the mode from metadata for valid modes', async () => {
@@ -720,7 +722,7 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 					},
 				},
 			})
-			expect(mockedSetMode).toHaveBeenCalledWith(mode)
+			expect(getMode()).toBe(mode)
 		}
 	})
 
@@ -738,16 +740,22 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 		await hooks.prompt!({
 			metadata: { wayforge: { command: 'other', arguments: 'ultra' } },
 		})
-		expect(mockedSetMode).not.toHaveBeenCalled()
+		expect(getMode()).toBe('full')
 	})
 
 	it('keeps the raw leading-slash fallback when metadata is absent', async () => {
-		const { ctx, hooks } = makeContext()
-		await v2Plugin.setup(ctx as never)
-		await hooks.prompt!({ prompt: { text: '/ponytail ultra please' } })
-		expect(mockedSetMode).toHaveBeenCalledWith('ultra')
-		await hooks.prompt!({ prompt: { text: 'just a normal prompt' } })
-		expect(mockedSetMode).toHaveBeenCalledTimes(1)
+		const writeSpy = vi.spyOn(fs, 'writeFileSync')
+		try {
+			const { ctx, hooks } = makeContext()
+			await v2Plugin.setup(ctx as never)
+			await hooks.prompt!({ prompt: { text: '/ponytail ultra please' } })
+			expect(getMode()).toBe('ultra')
+			await hooks.prompt!({ prompt: { text: 'just a normal prompt' } })
+			expect(getMode()).toBe('ultra')
+			expect(writeSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			writeSpy.mockRestore()
+		}
 	})
 })
 

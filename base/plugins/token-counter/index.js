@@ -1,5 +1,6 @@
 import { tool } from "@opencode-ai/plugin/tool";
-import { DEFAULT_ENCODING, summarizeTokenFiles } from "./count-tokens.js";
+import { summarizeTokenFiles } from "./count-tokens.js";
+import { DEFAULT_ENCODING } from "../lib/file-scan.js";
 
 export async function server(input) {
   return {
@@ -11,16 +12,10 @@ export async function server(input) {
           paths: tool.schema
             .array(tool.schema.string())
             .describe("File globs or directory paths to scan"),
-          encoding: tool.schema
-            .string()
-            .optional()
-            .default(DEFAULT_ENCODING)
-            .describe(`Tokenizer encoding (default: ${DEFAULT_ENCODING})`),
         },
         async execute(args, ctx) {
           const baseDir = ctx.directory ?? process.cwd();
-          const encoding = args.encoding ?? DEFAULT_ENCODING;
-          return summarizeTokenFiles(args.paths, baseDir, encoding);
+          return summarizeTokenFiles(args.paths, baseDir);
         },
       }),
     },
