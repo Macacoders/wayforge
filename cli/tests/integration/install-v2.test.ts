@@ -128,7 +128,7 @@ describe('install v2 runtime integration', () => {
 		expect(Object.keys(agentContents).length).toBeGreaterThan(0)
 		for (const content of Object.values(agentContents)) {
 			expect(content).toContain('permission:')
-			expect(content).toContain('permissions:')
+			expect(content).not.toMatch(/^permissions:/m)
 		}
 		expect(agentContents['code.md']).not.toContain('temperature:')
 
@@ -305,7 +305,7 @@ describe('install v2 runtime integration', () => {
 		const agentContents = readAgentContents(repo)
 		for (const content of Object.values(agentContents)) {
 			expect(content).toContain('permission:')
-			expect(content).toContain('permissions:')
+			expect(content).not.toMatch(/^permissions:/m)
 		}
 		expect(
 			fs.pathExistsSync(
@@ -361,7 +361,7 @@ describe('install v2 runtime integration', () => {
 		const agentContents = readAgentContents(repo)
 		for (const content of Object.values(agentContents)) {
 			expect(content).toContain('permission:')
-			expect(content).toContain('permissions:')
+			expect(content).not.toMatch(/^permissions:/m)
 		}
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
 		expect(fs.pathExistsSync(path.join(repo, '.opencode', 'commands'))).toBe(
@@ -432,4 +432,25 @@ describe('install v2 runtime integration', () => {
 			).toBe(configBefore)
 		},
 	)
+
+	it('removes a legacy permissions: block from a managed agent on refresh', async () => {
+		await doInstall(installOptions(repo, 'opencode'))
+
+		const planner = path.join(repo, '.agents', 'agents', 'planner.md')
+		const seeded = fs
+			.readFileSync(planner, 'utf8')
+			.replace(
+				/^(permission:\n(?:  .*\n)+)/m,
+				'$1permissions:\n  edit: deny\n',
+			)
+		expect(seeded).toMatch(/^permissions:/m)
+		fs.writeFileSync(planner, seeded)
+
+		await doInstall(installOptions(repo, 'opencode'))
+
+		const content = fs.readFileSync(planner, 'utf8')
+		expect(content).toContain('permission:')
+		expect(content).not.toMatch(/^permissions:/m)
+		expect(content).not.toContain('edit: deny')
+	})
 })

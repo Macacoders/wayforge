@@ -5,7 +5,6 @@ import path from "path";
 import { ManifestContext } from "../../src/lib/context.js";
 import {
   renderAgentPermissionBlock,
-  renderAgentV2PermissionBlock,
   renderAgentWithCentralPermissions,
 } from "../../src/lib/permissions.js";
 
@@ -32,10 +31,6 @@ const allAgents = fs
 
 function makeCtx(dryRun = false): ManifestContext {
   return new ManifestContext(dryRun, false, false);
-}
-
-function v2Rule(action: string, resource: string, effect: string): string {
-  return `- action: ${action}\n    resource: "${resource}"\n    effect: ${effect}`;
 }
 
 describe("renderAgentPermissionBlock", () => {
@@ -94,120 +89,6 @@ describe("renderAgentPermissionBlock", () => {
   it("throws for unknown agent", () => {
     expect(() =>
       renderAgentPermissionBlock("nonexistent-agent", permissionsFile),
-    ).toThrow();
-  });
-});
-
-describe("renderAgentV2PermissionBlock", () => {
-  it("renders ordered rules for planner (task map)", () => {
-    const block = renderAgentV2PermissionBlock("planner", permissionsFile);
-    const lines = block.split("\n");
-
-    expect(lines[0]).toBe("permissions:");
-    // Ordered: read, edit, question, shell (bash), external_directory, subagent (task)
-    const actions = lines
-      .filter((line) => line.trim().startsWith("- action:"))
-      .map((line) => line.trim().replace("- action: ", ""));
-    expect(actions).toEqual([
-      "read",
-      "edit",
-      "question",
-      "shell",
-      "shell",
-      "shell",
-      "shell",
-      "shell",
-      "external_directory",
-      "external_directory",
-      "subagent",
-      "subagent",
-      "subagent",
-      "subagent",
-    ]);
-
-    // bash -> shell rename with patterns in file order
-    expect(block).toContain(v2Rule("shell", "*", "allow"));
-    expect(block).toContain(v2Rule("shell", "sudo*", "deny"));
-    expect(block).toContain(
-      v2Rule("shell", "git push --force*", "deny"),
-    );
-
-    // external_directory ordering: deny * before /tmp/** allow
-    expect(block.indexOf('resource: "*"')).toBeLessThan(
-      block.indexOf('resource: "/tmp/**"'),
-    );
-
-    // task map: deny * first, then allow entries in file order
-    expect(block).toContain(v2Rule("subagent", "*", "deny"));
-    expect(block).toContain(v2Rule("subagent", "research", "allow"));
-    expect(block).toContain(v2Rule("subagent", "code", "allow"));
-    expect(block).toContain(v2Rule("subagent", "architect", "allow"));
-    const subagentIdx = block.indexOf("- action: subagent");
-    expect(block.indexOf('resource: "*"')).toBeLessThan(subagentIdx);
-    expect(block.indexOf('resource: "research"')).toBeGreaterThan(subagentIdx);
-  });
-
-  it("renders scalar task as one rule with resource: \"*\" (research)", () => {
-    const block = renderAgentV2PermissionBlock("research", permissionsFile);
-
-    expect(block).toContain(v2Rule("subagent", "*", "deny"));
-    expect(block).not.toContain('resource: "research"');
-    // No question rule when omitted
-    expect(block).not.toContain("question");
-  });
-
-  it("omits question for code and architect", () => {
-    for (const agent of ["code", "research", "architect"]) {
-      expect(renderAgentV2PermissionBlock(agent, permissionsFile)).not.toContain(
-        "question",
-      );
-    }
-    for (const agent of ["planner", "delivery", "troubleshooter"]) {
-      expect(renderAgentV2PermissionBlock(agent, permissionsFile)).toContain(
-        v2Rule("question", "*", "allow"),
-      );
-    }
-  });
-
-  it("renders edit effect per agent", () => {
-    expect(renderAgentV2PermissionBlock("code", permissionsFile)).toContain(
-      v2Rule("edit", "*", "allow"),
-    );
-    expect(renderAgentV2PermissionBlock("architect", permissionsFile)).toContain(
-      v2Rule("edit", "*", "deny"),
-    );
-  });
-
-  it("uses two-space list indentation", () => {
-    const block = renderAgentV2PermissionBlock("code", permissionsFile);
-    for (const line of block.split("\n").slice(1)) {
-      expect(line.startsWith("  - action: ") || line.startsWith("    ")).toBe(
-        true,
-      );
-    }
-  });
-
-  it("omits rules for keys missing from agents.yml", () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wayforge-perm-omit-"));
-    try {
-      const agentsYml = path.join(tmp, "agents.yml");
-      fs.writeFileSync(
-        agentsYml,
-        ["agents:", "  tempagent:", "    edit: ask"].join("\n") + "\n",
-      );
-      const block = renderAgentV2PermissionBlock("tempagent", agentsYml);
-      expect(block).toContain(v2Rule("edit", "*", "ask"));
-      expect(block).not.toContain("action: read");
-      expect(block).not.toContain("action: question");
-      expect(block).not.toMatch(/effect:\s*$/m);
-    } finally {
-      fs.removeSync(tmp);
-    }
-  });
-
-  it("throws for unknown agent", () => {
-    expect(() =>
-      renderAgentV2PermissionBlock("nonexistent-agent", permissionsFile),
     ).toThrow();
   });
 });
@@ -428,7 +309,7 @@ describe("renderAgentWithCentralPermissions", () => {
     expect(fs.pathExistsSync(dst)).toBe(false);
   });
 
-  it("inserts both permission and permissions blocks after description", () => {
+  it("inserts only the permission block after description", () => {
     const src = path.join(tmpDir, "testagent.md");
     const dst = path.join(tmpDir, "testagent-out.md");
 
@@ -452,15 +333,15 @@ describe("renderAgentWithCentralPermissions", () => {
       line.startsWith("description:"),
     );
     expect(lines[descIdx + 1]).toBe("permission:");
-    expect(lines.slice(descIdx + 1)).toContain("permissions:");
     const endFmIdx = lines.findIndex(
       (line, idx) => idx > descIdx && line === "---",
     );
     const permIdx = lines.indexOf("permission:");
-    const v2Idx = lines.indexOf("permissions:");
     expect(permIdx).toBeGreaterThan(descIdx);
-    expect(v2Idx).toBeGreaterThan(permIdx);
-    expect(endFmIdx).toBeGreaterThan(v2Idx);
+    expect(endFmIdx).toBeGreaterThan(permIdx);
+    expect(
+      lines.some((line) => /^permissions:/.test(line)),
+    ).toBe(false);
   });
 
   it("replaces an existing permission/permissions pair idempotently", () => {
@@ -491,7 +372,7 @@ describe("renderAgentWithCentralPermissions", () => {
     );
     const first = fs.readFileSync(dst, "utf8");
     expect(first).not.toContain("edit: deny");
-    expect(first).toContain("permissions:");
+    expect(first).not.toMatch(/^permissions:/m);
 
     renderAgentWithCentralPermissions(
       dst,
@@ -504,7 +385,7 @@ describe("renderAgentWithCentralPermissions", () => {
     expect(second).toBe(first);
   });
 
-  it("normalizes CRLF source to LF output with both blocks", () => {
+  it("normalizes CRLF source to LF output with a single permission block", () => {
     const src = path.join(tmpDir, "testagent.md");
     const dst = path.join(tmpDir, "testagent-out.md");
 
@@ -526,7 +407,36 @@ describe("renderAgentWithCentralPermissions", () => {
     const content = fs.readFileSync(dst, "utf8");
     expect(content).not.toContain("\r");
     expect(content).toContain("permission:");
-    expect(content).toContain("permissions:");
+    expect(content).not.toMatch(/^permissions:/m);
+  });
+
+  it("renders no permissions: key for any agent", () => {
+    for (const agent of allAgents) {
+      const src = path.join(tmpDir, `${agent}.md`);
+      const dst = path.join(tmpDir, `${agent}-out.md`);
+      fs.writeFileSync(
+        src,
+        [
+          "---",
+          `name: ${agent}`,
+          "description: A test agent",
+          "---",
+          "# Content",
+        ].join("\n") + "\n",
+      );
+
+      renderAgentWithCentralPermissions(
+        src,
+        dst,
+        agent,
+        permissionsFile,
+        makeCtx(),
+      );
+
+      const content = fs.readFileSync(dst, "utf8");
+      expect(content).toContain("permission:");
+      expect(content).not.toMatch(/^permissions:/m);
+    }
   });
 
   it("rejects legacy frontmatter fields in base agents", () => {
