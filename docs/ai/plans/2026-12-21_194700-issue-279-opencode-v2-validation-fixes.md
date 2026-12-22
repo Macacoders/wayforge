@@ -1,7 +1,7 @@
 ---
 status: in-progress
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-22
 task: 4/4
 issue: 279
 parent_issue: 226
@@ -14,6 +14,8 @@ required_gates:
 # OpenCode V2 validation fixes (Issue #279) - Points 1-3 (point 4 deferred to #273)
 
 **Follow-up (2026-12-22):** the Kilo dual-frontmatter regression is addressed by `docs/ai/plans/2026-12-22_014758-issue-279-single-permission-frontmatter.md`: shared agents carry only the V1 `permission:` frontmatter (OpenCode 2.6.1 translates it into equivalent V2 rules), removing the unknown `permissions` key Kilo forwarded to providers as `options.permissions`. Historical task narratives below are unchanged.
+
+**Validation record (2026-12-22):** human runtime validation for this plan's protocol was executed at the user's request and recorded in ADR-0051/log (Kilo 7.9.0 `openai-compatible`/`opencode-go`, Kilo 7.8.17 `openai-compatible`, OpenCode 2.6.1 `opencode-go` smokes). Remaining unexercised items stay listed in ADR-0051; this plan remains `in-progress` pending closure.
 
 **Goal:** Correct the three defects confirmed during the temporary-repo validation of OpenCode V2: OpenCode version detection, `/ponytail` command handling, and session-tracker command counting. The fourth finding (`token-counter` loading without a preinstalled `gpt-tokenizer`) is deferred to #273, which owns plugin selection and dependency provisioning.
 

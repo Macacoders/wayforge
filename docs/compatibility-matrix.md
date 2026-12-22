@@ -1,6 +1,6 @@
 # Runtime Compatibility Matrix
 
-Date: 2026-10-28
+Date: 2026-12-22
 
 Scope: wayforge installs content once into `.agents/`. OpenCode and Kilo Code reach it through runtime-specific directory pointers or generated config paths (ADR-0046); Claude Code reaches it through a generated projection (`.claude/**` + `CLAUDE.md`, ADR-0048). `verified` means the artifact was exercised against the named runtime version, revision, and environment stated in its evidence. `pending` means the implementation is in place but has not been exercised on the required post-fix environment; historical evidence does not change that status. `n/a` means the runtime does not consume that artifact format.
 
@@ -126,11 +126,13 @@ array), directory plugin entries, the single V1 `permission:` agent frontmatter
 (amended 2026-12-22 by
 `docs/ai/plans/2026-12-22_014758-issue-279-single-permission-frontmatter.md`;
 OpenCode 2.6.1 translates it into equivalent V2 rules), and V2 plugin
-entrypoints. Automated validation is green (full
-`make check` on 2026-12-22: 28 files, 650 passed / 15 skipped; typecheck, ESLint,
-Prettier, plugin syntax, jscpd 4.34% clean; targeted 4-file permission/install
-suite 89 passed / 2 skipped; temp install verified all six agents carry only the
-V1 `permission:` frontmatter with no `^permissions:` or `temperature` line).
+entrypoints. Automated validation is green (final full
+`make check` at head `0c8e759` on 2026-12-22: 30 files, 712 passed / 17 skipped,
+all skipped tests symlink-guarded on this host; typecheck, ESLint, Prettier,
+plugin syntax, jscpd 4.13% lines / 5.15% tokens clean; targeted 4-file
+permission/install suite 89 passed / 2 skipped at Task 3; temp install verified
+all six agents carry only the V1 `permission:` frontmatter with no `^permissions:`
+or `temperature` line).
 
 Runtime validation was executed at the user's request on 2026-12-22 (Windows,
 Node v24.19.0; temp installs under `%TEMP%\opencode\wfg-verify\postfix`):

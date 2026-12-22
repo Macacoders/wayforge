@@ -52,7 +52,7 @@ Install the workflow into a target repository:
 wfg install --repo /path/to/repo --providers openai-compatible
 ```
 
-`--runtime` selects the target runtime: `opencode` (default), `kilocode`, or `claude`. `--runtime opencode` requires **OpenCode 2.x** (target: `@opencode/cli` 2.6.1; runtime validation pending — see ADR-0051); an OpenCode 1.x install fails before any file is mutated. For offline/CI environments where the version check cannot resolve, set `WAYFORGE_OPENCODE_VERSION` (e.g. `2.6.1`) to pin the assumed version. See [ADR-0051](./docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md):
+`--runtime` selects the target runtime: `opencode` (default), `kilocode`, or `claude`. `--runtime opencode` requires **OpenCode 2.x** (target: `@opencode/cli` 2.6.1; validated 2026-12-22 on Windows with remaining unexercised checks listed in ADR-0051); an OpenCode 1.x install fails before any file is mutated. For offline/CI environments where the version check cannot resolve, set `WAYFORGE_OPENCODE_VERSION` (e.g. `2.6.1`) to pin the assumed version. See [ADR-0051](./docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md):
 
 ```bash
 wfg install --repo /path/to/repo --runtime claude
@@ -161,7 +161,7 @@ When enabled, the plugin checks the latest GitHub release at most once per 24 ho
 wayforge v1.0.3 is available (installed v1.0.2). Run `wfg upgrade` to update.
 ```
 
-The check result is cached in the plugin's own cache file — `%LOCALAPPDATA%\wayforge\update-notifier.json` on Windows, `${XDG_CACHE_HOME:-~/.cache}/wayforge/update-notifier.json` on Unix — which is separate from all CLI state. The lookup only ever targets the wayforge GitHub releases page (`https://github.com/Macacoders/wayforge/releases`), the redirect must land on that repo's release tag page, and the request carries a constant `User-Agent` (your installed version is never sent). Network, cache, and toast failures never block the session. Note that `opencode.jsonc` / `kilo.jsonc` are regenerated only by `wfg install --force`, so a normal reinstall keeps your manual entry, but `--force` overwrites it and you must re-apply it. See [ADR-0050](docs/ai/decisions/ADR-0050-runtime-update-notifier.md) for the full decision record.
+The check result is cached in the plugin's own cache file — `%LOCALAPPDATA%\wayforge\update-notifier.json` on Windows, `${XDG_CACHE_HOME:-~/.cache}/wayforge/update-notifier.json` on Unix — which is separate from all CLI state. The lookup only ever targets the wayforge GitHub releases page (`https://github.com/Macacoders/wayforge/releases`), the redirect must land on that repo's release tag page, and the request carries a constant `User-Agent` (your installed version is never sent). Network, cache, and toast failures never block the session. A normal reinstall refreshes only a stale managed config (legacy layout, missing V2 keys, or missing required default plugin entries); otherwise it keeps your manual entry. `wfg install --force` regenerates `opencode.jsonc` / `kilo.jsonc` from scratch, so you must re-apply a manual entry after `--force`. See [ADR-0050](docs/ai/decisions/ADR-0050-runtime-update-notifier.md) for the full decision record.
 
 ## Use
 

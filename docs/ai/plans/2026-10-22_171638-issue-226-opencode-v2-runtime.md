@@ -1,7 +1,7 @@
 ---
 status: in-progress
 created: 2026-10-22
-updated: 2026-12-21
+updated: 2026-12-22
 task: 7/7
 sequence: B
 issue: 279
@@ -18,11 +18,13 @@ required_gates:
 
 **Follow-up (2026-12-22):** the D2 escalation trigger fired — the human Kilo `openai-compatible` check failed (`Unrecognized request argument supplied: permissions`; Kilo forwarded the unknown `permissions:` frontmatter key to the provider as `options.permissions`). D2 (dual frontmatter) is superseded by D1 of `docs/ai/plans/2026-12-22_014758-issue-279-single-permission-frontmatter.md`: shared agents now carry only the V1 `permission:` map, which OpenCode 2.6.1 translates into equivalent V2 rules. Historical task narratives above are unchanged.
 
+**Validation record (2026-12-22):** the human runtime protocol in ADR-0051 was executed at the user's request (Kilo 7.9.0 `openai-compatible`/`opencode-go`, Kilo 7.8.17 `openai-compatible`, OpenCode 2.6.1 `opencode-go`; Windows host, Node v24.19.0) and recorded in ADR-0051, the compatibility matrix, and the monthly log. Remaining unexercised items (runtime `AGENTS.md` memory loading, free-tier default-model behavior, wayforge-update V2 no-toast, stale-config regeneration without `--force`, gate asymmetry, and the Kilo V1 plugin re-check) keep this plan `in-progress`; #273 retains `token-counter` provisioning.
+
 **Tracking:** GitHub issue #279, child of #226. Re-planned 2026-12-17 from `develop` at `b502290` after Plan A (#278) merged. This document supersedes the deferred outline at the same path on branch `feature/issue-279-opencode-v2-migration` (commit `fd3a586`); replace that branch's outline with this file when continuing.
 
 **Goal:** Make `--runtime opencode` emit native OpenCode 2.x configuration and plugin entrypoints into the post-#227 `.agents/` layout, while `--runtime kilocode` keeps emitting the V1-shaped artifacts Kilo Code 1.x accepts and `--runtime claude` stays unchanged. The Plan A OpenCode 2.x preflight already rejects an unsupported OpenCode major before mutation.
 
-**Architecture:** Consume the Plan A `RuntimeShape` descriptor (`cli/src/lib/layout.ts`) instead of hardcoded `runtime === 'opencode'` conditionals. `config-gen.ts` emits native V2 top-level keys, transforms the shared provider/model/agent fragments into V2 shapes for `opencode`, keeps V1 output for `kilocode`, and validates every OpenCode sample against the refreshed vendored V2 schema. The shared `.agents/agents/*.md` tree stays single-source: each agent carries both the V1 `permission:` map (Kilo) and the ordered V2 `permissions:` list (OpenCode, which reads a file containing `permissions` as V2). Plugin packages keep their V1 entrypoints and add V2 entrypoints plus `package.json` `exports`; install refresh switches to `isRuntimeConfigStale(runtime, file)`. No per-runtime materialization of `.agents/` is introduced.
+**Architecture:** Consume the Plan A `RuntimeShape` descriptor (`cli/src/lib/layout.ts`) instead of hardcoded `runtime === 'opencode'` conditionals. `config-gen.ts` emits native V2 top-level keys, transforms the shared provider/model/agent fragments into V2 shapes for `opencode`, keeps V1 output for `kilocode`, and validates every OpenCode sample against the refreshed vendored V2 schema. The shared `.agents/agents/*.md` tree stays single-source: each agent carries both the V1 `permission:` map (Kilo) and the ordered V2 `permissions:` list (OpenCode, which reads a file containing `permissions` as V2). Plugin packages keep their V1 entrypoints and add V2 entrypoints plus `package.json` `exports`; install refresh switches to `isRuntimeConfigStale(runtime, file)`. No per-runtime materialization of `.agents/` is introduced. (The dual-frontmatter clause was superseded 2026-12-22 by the single-permission-frontmatter plan noted above.)
 
 **Tech Stack:** TypeScript, Node.js >= 18, Commander, fs-extra, vitest, `ajv` 8 (draft 2020-12) as a CLI dev dependency, `make check`.
 

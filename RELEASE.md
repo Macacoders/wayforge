@@ -149,7 +149,7 @@ When `--ref` is specified, the installer:
 
 Always pin to a specific tag for production consuming repositories to ensure reproducible installs.
 
-**Optional update notifier**: releases also ship the `wayforge-update` plugin under `base/plugins/wayforge-update/`, installed into `.agents/plugins/wayforge-update/` but **not registered** — default installs are unchanged and no CLI behavior changes. Users opt in by manually registering the entrypoint in the generated runtime config and setting `WAYFORGE_UPDATE_CHECK=1` (or `true`); see README's "Optional: update notifier" section and [ADR-0050](docs/ai/decisions/ADR-0050-runtime-update-notifier.md). Installer plugin selection is tracked by #273.
+**Optional update notifier**: releases also ship the `wayforge-update` plugin under `base/plugins/wayforge-update/`, installed into `.agents/plugins/wayforge-update/` but **not registered** — default installs are unchanged and no CLI behavior changes. Users opt in by manually registering the entrypoint in the generated runtime config and setting `WAYFORGE_UPDATE_CHECK=1` (or `true`); see README's "Optional: update notifier" section and [ADR-0050](docs/ai/decisions/ADR-0050-runtime-update-notifier.md). On OpenCode 2.x the manual entry is the directory `./.agents/plugins/wayforge-update` (V2 entrypoint; server plugins have no toast surface, so the check is silent). Installer plugin selection is tracked by #273.
 
 **Note**: When a consuming repo re-installs with a newer `--ref`, the installer detects the version change via the `.wayforge-managed` file (see ADR-0009) and applies the appropriate upgrade logic.
 
@@ -186,14 +186,13 @@ managed_paths:
 - .agents/agents/planner.md
 - ...
 - .opencode/agents
-- .opencode/commands
 ```
 
 **Fresh install** (no existing `.wayforge-managed`):
 The installer copies all source files from `base/` into the canonical `.agents/` tree, generates runtime config, creates the runtime pointer directories, and writes the manifest.
 
 **Refresh / re-install without `--force`** (existing `.wayforge-managed`):
-The installer preserves `AGENTS.md` and runtime config (`opencode.jsonc` / `kilo.jsonc`) **unchanged** — existing content is never modified, except a wayforge-owned config that still describes the legacy `.opencode` layout (it names `.opencode/` paths or has no `skills` key), which is regenerated so its plugin and skills entries point at `.agents/`; a mixed install with both configs is regenerated on both sides for the same reason (Kilo also merges a root `opencode.jsonc`). Managed files under `.agents/agents/**`, `.agents/commands/**`, `.agents/skills/**`, and `.agents/plugins/**` are refreshed from source templates to receive updates. Runtime pointers are re-tracked (and repaired when needed), and legacy `.opencode/` managed paths are migrated to their `.agents/` destinations. The manifest is updated to track all current managed paths.
+The installer preserves `AGENTS.md` and runtime config (`opencode.jsonc` / `kilo.jsonc`) **unchanged** — existing content is never modified, except a wayforge-owned config that is stale: it still describes the legacy `.opencode` layout (names `.opencode/` paths or has no `skills` key), or — for OpenCode V2 — lacks any native V2 key (`agents`/`providers`/`plugins`/`permissions`), carries a V1 singular key (`agent`/`provider`/`plugin`/`permission`), or its top-level `plugins` array misses a required default plugin entry (`./.agents/plugins/ponytail`, `./.agents/plugins/wayforge-commands`). A plain refresh regenerates such stale managed configs (user-authored sibling configs are never overwritten, and no config is created for a runtime that was not installed). Managed files under `.agents/agents/**`, `.agents/commands/**`, `.agents/skills/**`, and `.agents/plugins/**` are refreshed from source templates to receive updates. During an `--runtime opencode` refresh, a managed `.opencode/commands` pointer targeting `../.agents/commands` is removed (the pointer is retired in favor of the `wayforge-commands` plugin; unmanaged content is preserved and reported as a residual). Runtime pointers are re-tracked (and repaired when needed), and legacy `.opencode/` managed paths are migrated to their `.agents/` destinations. The manifest is updated to track all current managed paths.
 
 **Refresh / re-install with `--force`** (existing `.wayforge-managed`):
 The installer performs a complete refresh as if it were a fresh installation: `AGENTS.md` is copied from source template, runtime config is regenerated from scratch, and all agent/command/skill/plugin files are refreshed. The manifest is rewritten with the current version and complete path list.
@@ -201,7 +200,7 @@ The installer performs a complete refresh as if it were a fresh installation: `A
 **How the manifest-driven refresh works:**
 1. The installer reads the existing `.wayforge-managed` file.
 2. For each path in `managed_paths`, it maps the path back to its source template (e.g., `.agents/agents/planner.md` → `base/agents/planner.md`) and re-syncs the file. Legacy `.opencode/<category>/<sub>` entries map to the same source and are removed after migration.
-3. Runtime pointer entries (`.opencode/{agents,commands}`, `.kilo/{agents,commands}`) are owned by the pointer layer and re-tracked rather than mapped to source templates.
+3. Runtime pointer entries (`.opencode/agents`, `.kilo/{agents,commands}`) are owned by the pointer layer and re-tracked rather than mapped to source templates; a managed retired `.opencode/commands` pointer is removed during an `--runtime opencode` refresh.
 4. It discovers new source files not yet in the manifest (new agents, commands, skills, or plugins) and syncs them too.
 5. It writes an updated `.wayforge-managed` with the current version and complete path list.
 
@@ -211,7 +210,7 @@ The frozen `install/legacy/**` scripts were removed when the flattened layout be
 
 ### Runtime pointers
 
-Agents and commands reach each runtime through a directory pointer: OpenCode uses `.opencode/agents` and `.opencode/commands`; Kilo Code uses `.kilo/agents` and `.kilo/commands`. Pointers are relative directory symlinks when available, with Windows junctions as the fallback. Skills and plugins need no pointers because generated config points at `.agents/skills` and `.agents/plugins/ponytail/ponytail.mjs`. Pi reads `.agents/skills/**/SKILL.md` natively.
+Agents reach each runtime through a directory pointer: OpenCode V2 uses `.opencode/agents` only (`.opencode/commands` is retired); Kilo Code uses `.kilo/agents` and `.kilo/commands`. Pointers are relative directory symlinks when available, with Windows junctions as the fallback. Skills load through generated config (`opencode.jsonc` `skills` array; `kilo.jsonc` `skills.paths`) pointing at `.agents/skills`. Plugins load through generated config: OpenCode V2 registers directory entries `./.agents/plugins/ponytail` and `./.agents/plugins/wayforge-commands` (resolved through each package's `exports["."]`), while Kilo registers only the file entry `./.agents/plugins/ponytail/ponytail.mjs`. Pi reads `.agents/skills/**/SKILL.md` natively.
 
 If a runtime's pointer category contains unmanaged files, the installer does not delete them or hide wayforge content: it reports the exact paths, finalizes the managed manifest, and exits non-zero with remediation. Kilo `.opencode` leftovers are reported without blocking the `.kilo` pointers. See [ADR-0046](docs/ai/decisions/ADR-0046-generic-agents-artifact-directory.md).
 
