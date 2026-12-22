@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: completed
 created: 2026-12-21
 updated: 2026-12-22
 task: 4/4
@@ -15,7 +15,7 @@ required_gates:
 
 **Follow-up (2026-12-22):** the Kilo dual-frontmatter regression is addressed by `docs/ai/plans/2026-12-22_014758-issue-279-single-permission-frontmatter.md`: shared agents carry only the V1 `permission:` frontmatter (OpenCode 2.6.1 translates it into equivalent V2 rules), removing the unknown `permissions` key Kilo forwarded to providers as `options.permissions`. Historical task narratives below are unchanged.
 
-**Validation record (2026-12-22):** human runtime validation for this plan's protocol was executed at the user's request and recorded in ADR-0051/log (Kilo 7.9.0 `openai-compatible`/`opencode-go`, Kilo 7.8.17 `openai-compatible`, OpenCode 2.6.1 `opencode-go` smokes). Remaining unexercised items stay listed in ADR-0051; this plan remains `in-progress` pending closure.
+**Validation record (2026-12-22):** human runtime validation for this plan's protocol was executed at the user's request and recorded in ADR-0051/log (Kilo 7.9.0 `openai-compatible`/`opencode-go`, Kilo 7.8.17 `openai-compatible`, OpenCode 2.6.1 `opencode-go` smokes). Remaining unexercised items stay listed as accepted follow-ups in ADR-0051; the plan was marked validated/completed by the maintainer on 2026-12-22 (`task: 4/4`).
 
 **Command model follow-up (2026-12-22):** the `wayforge-commands` plugin now also supports optional `model:` frontmatter and resolves the selected command agent's configured model (native precedence: command `model` → agent model → current session model), calling `ctx.session.switchModel` before prompting. Positional `$1`, `subagent`/`subtask`, and shell blocks remain out of scope; `temperature: 0.1` restoration remains out of scope by user decision.
 

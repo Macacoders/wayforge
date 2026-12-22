@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: completed
 created: 2026-10-22
 updated: 2026-12-22
 task: 7/7
@@ -14,11 +14,11 @@ required_gates:
 
 # OpenCode V2 migration (Plan B) - Issue #226
 
-**Fix plan follow-up (2026-12-21):** the three validation findings are addressed by the fix plan `docs/ai/plans/2026-12-21_194700-issue-279-opencode-v2-validation-fixes.md` (Tasks 1-3: version parsing, V2 command ownership/ponytail/session-tracker, install wiring). Point 4 (`token-counter`/`gpt-tokenizer`) is deferred to #273. Human runtime revalidation remains pending; this plan stays `status: in-progress` with `task: 7/7` (Plan B not completed).
+**Fix plan follow-up (2026-12-21):** the three validation findings are addressed by the fix plan `docs/ai/plans/2026-12-21_194700-issue-279-opencode-v2-validation-fixes.md` (Tasks 1-3: version parsing, V2 command ownership/ponytail/session-tracker, install wiring). Point 4 (`token-counter`/`gpt-tokenizer`) is deferred to #273. Human runtime revalidation was recorded in ADR-0051 and the plan was marked validated/completed by the maintainer on 2026-12-22 (`task: 7/7`).
 
 **Follow-up (2026-12-22):** the D2 escalation trigger fired — the human Kilo `openai-compatible` check failed (`Unrecognized request argument supplied: permissions`; Kilo forwarded the unknown `permissions:` frontmatter key to the provider as `options.permissions`). D2 (dual frontmatter) is superseded by D1 of `docs/ai/plans/2026-12-22_014758-issue-279-single-permission-frontmatter.md`: shared agents now carry only the V1 `permission:` map, which OpenCode 2.6.1 translates into equivalent V2 rules. Historical task narratives above are unchanged.
 
-**Validation record (2026-12-22):** the human runtime protocol in ADR-0051 was executed at the user's request (Kilo 7.9.0 `openai-compatible`/`opencode-go`, Kilo 7.8.17 `openai-compatible`, OpenCode 2.6.1 `opencode-go`; Windows host, Node v24.19.0) and recorded in ADR-0051, the compatibility matrix, and the monthly log. The optional `wayforge-update` V2 TUI toast was validated on OpenCode 2.6.1 on 2026-12-22 (Windows temp repo, `--standalone`, cache acked `notifiedVersion: "v1.0.2"`). Remaining unexercised items (runtime `AGENTS.md` memory loading, free-tier default-model behavior, stale-config regeneration without `--force`, gate asymmetry, and the Kilo V1 plugin re-check) keep this plan `in-progress`; #273 retains `token-counter` provisioning.
+**Validation record (2026-12-22):** the human runtime protocol in ADR-0051 was executed at the user's request (Kilo 7.9.0 `openai-compatible`/`opencode-go`, Kilo 7.8.17 `openai-compatible`, OpenCode 2.6.1 `opencode-go`; Windows host, Node v24.19.0) and recorded in ADR-0051, the compatibility matrix, and the monthly log. The optional `wayforge-update` V2 TUI toast was validated on OpenCode 2.6.1 on 2026-12-22 (Windows temp repo, `--standalone`, cache acked `notifiedVersion: "v1.0.2"`). Remaining unexercised items (runtime `AGENTS.md` memory loading, free-tier default-model behavior, stale-config regeneration without `--force`, gate asymmetry, and the Kilo V1 plugin re-check) are recorded as accepted follow-ups in ADR-0051; the plan was marked validated/completed by the maintainer on 2026-12-22 (`task: 7/7`) and #273 retains `token-counter` provisioning.
 
 **Command model follow-up (2026-12-22):** `wayforge-commands` now parses optional frontmatter `model:` and resolves native precedence (command `model` → selected command agent's configured model → current session model), applying it with `ctx.session.switchModel` before prompting. This restores `agent: delivery` model routing on profiles where planner/delivery models differ (e.g. `--providers openai`); all shipped command templates remain `description`/`agent`/`$ARGUMENTS` only. `temperature: 0.1` for `code` remains intentionally out of scope.
 
