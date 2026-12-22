@@ -1,5 +1,8 @@
 import { renderTable } from "./render-table.js";
 
+export const TOKEN_SUMMARY_DESCRIPTION =
+  "Return a structured token usage summary for the current session, including per-agent token totals, tool invocation counts, and command invocation counts.";
+
 /**
  * Create a stateful session tracker shared by the V1 and V2 session-tracker
  * entrypoints. Each tracker keeps:

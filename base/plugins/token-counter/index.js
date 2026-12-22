@@ -1,13 +1,11 @@
 import { tool } from "@opencode-ai/plugin/tool";
-import { summarizeTokenFiles } from "./count-tokens.js";
-import { DEFAULT_ENCODING } from "../lib/file-scan.js";
+import { summarizeTokenFiles, TOOL_DESCRIPTION } from "./count-tokens.js";
 
 export async function server(input) {
   return {
     tool: {
       count_tokens: tool({
-        description:
-          `Count tokens in AI configuration files using ${DEFAULT_ENCODING} encoding. Scans Markdown, JSON/JSONC, YAML, and text files.`,
+        description: TOOL_DESCRIPTION,
         args: {
           paths: tool.schema
             .array(tool.schema.string())

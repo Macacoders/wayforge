@@ -33,8 +33,6 @@ export default Plugin.define({
         "context",
         safeHook(async (event) => {
           const mode = getMode();
-          if (mode === "off") return;
-
           const instructions = buildInstructions(mode);
           if (!instructions) return;
 

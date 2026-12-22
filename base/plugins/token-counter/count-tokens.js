@@ -3,10 +3,13 @@ import path from "node:path";
 import { encode } from "gpt-tokenizer";
 import {
   collectFiles,
+  DEFAULT_ENCODING,
   formatResults,
   isSupportedFile,
   resolvePatterns,
 } from "../lib/file-scan.js";
+
+export const TOOL_DESCRIPTION = `Count tokens in AI configuration files using ${DEFAULT_ENCODING} encoding. Scans Markdown, JSON/JSONC, YAML, and text files.`;
 
 /**
  * Shared token-counting loop for the V1 and V2 token-counter entrypoints:

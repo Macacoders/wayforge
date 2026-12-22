@@ -1,6 +1,5 @@
 import { Plugin } from "@opencode/plugin";
-import { summarizeTokenFiles } from "./count-tokens.js";
-import { DEFAULT_ENCODING } from "../lib/file-scan.js";
+import { summarizeTokenFiles, TOOL_DESCRIPTION } from "./count-tokens.js";
 
 // OpenCode 2.x entrypoint (V2 plugin SDK). Mirrors V1 index.js semantics
 // (count_tokens tool) without zod: tool args are plain JSON Schema objects.
@@ -15,8 +14,7 @@ export default Plugin.define({
     await ctx.tool.transform((editor) => {
       editor.add({
         name: "count_tokens",
-        description:
-          `Count tokens in AI configuration files using ${DEFAULT_ENCODING} encoding. Scans Markdown, JSON/JSONC, YAML, and text files.`,
+        description: TOOL_DESCRIPTION,
         options: { codemode: false },
         input: {
           type: "object",

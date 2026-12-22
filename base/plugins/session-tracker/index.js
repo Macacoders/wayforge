@@ -1,5 +1,8 @@
 import { tool } from "@opencode-ai/plugin/tool";
-import { createSessionTracker } from "../lib/session-summary.js";
+import {
+  createSessionTracker,
+  TOKEN_SUMMARY_DESCRIPTION,
+} from "../lib/session-summary.js";
 
 const {
   getSession,
@@ -16,8 +19,7 @@ export async function server(input) {
   return {
     tool: {
       token_summary: tool({
-        description:
-          "Return a structured token usage summary for the current session, including per-agent token totals, tool invocation counts, and command invocation counts.",
+        description: TOKEN_SUMMARY_DESCRIPTION,
         args: tool.schema.object({}),
         async execute(args, ctx) {
           const sessionID = ctx.sessionID;

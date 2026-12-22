@@ -9,9 +9,15 @@ import {
 	createPonytailHome,
 	destroyPonytailHome,
 	makeEventSource,
-	makeTempDir,
-	removeTempDir,
+	createTempDirTracker,
 } from '../helpers/plugin.js'
+
+const tempDirs = createTempDirTracker()
+const makeTempDir = tempDirs.make
+
+afterEach(async () => {
+	await tempDirs.cleanup()
+})
 
 vi.mock('@opencode/plugin', () => ({
 	Plugin: { define: (definition: unknown) => definition },
@@ -26,8 +32,8 @@ vi.mock(
 			>()
 		return {
 			HEADING: actual.HEADING,
-			buildInstructions: vi.fn(
-				(mode: string) => `## ${actual.HEADING} (${mode})`,
+			buildInstructions: vi.fn((mode: string) =>
+				mode === 'off' ? '' : `## ${actual.HEADING} (${mode})`,
 			),
 		}
 	},
@@ -204,18 +210,14 @@ describe('token-counter V2 setup with mock context', () => {
 
 	it('execute reports only the encoding header when no supported files match', async () => {
 		const root = await makeTempDir('wayforge-tok-')
-		try {
-			await writeFile(path.join(root, 'image.png'), 'binary', 'utf8')
-			const { ctx, added } = makeToolContext(root)
-			await tokenCounterV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				input: unknown,
-			) => Promise<{ content: string }>
-			const result = await execute({ paths: ['image.png'] })
-			expect(result.content).toBe('Encoding: cl100k_base')
-		} finally {
-			await removeTempDir(root)
-		}
+		await writeFile(path.join(root, 'image.png'), 'binary', 'utf8')
+		const { ctx, added } = makeToolContext(root)
+		await tokenCounterV2.setup(ctx as never)
+		const execute = added[0]!.execute as (
+			input: unknown,
+		) => Promise<{ content: string }>
+		const result = await execute({ paths: ['image.png'] })
+		expect(result.content).toBe('Encoding: cl100k_base')
 	})
 })
 
@@ -609,120 +611,90 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			'beta.md': TEMPLATE.replace('alpha', 'beta'),
 			'notes.txt': 'ignored',
 		})
-		try {
-			const { ctx, added } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			expect(added).toHaveLength(2)
-			const names = added.map((c) => c.name).sort()
-			expect(names).toEqual(['alpha', 'beta'])
-			expect(added[0]!.description).toBe('Test command description.')
-			expect(typeof added[0]!.execute).toBe('function')
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		expect(added).toHaveLength(2)
+		const names = added.map((c) => c.name).sort()
+		expect(names).toEqual(['alpha', 'beta'])
+		expect(added[0]!.description).toBe('Test command description.')
+		expect(typeof added[0]!.execute).toBe('function')
 	})
 
 	it('execute replaces $ARGUMENTS with prompt.text and attaches wayforge metadata', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		try {
-			const { ctx, added, prompted } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await execute({
-				sessionID: 's1',
-				prompt: {
-					text: 'extra args',
-					files: ['a.ts'],
-					agents: ['code'],
-				},
-				delivery: 'chat',
-			})
-			expect(prompted).toHaveLength(1)
-			const submitted = prompted[0]!
-			expect(submitted.text).toContain('Run the test command with:')
-			expect(submitted.text).toContain('extra args')
-			expect(submitted.text).not.toContain('$ARGUMENTS')
-			expect(submitted.sessionID).toBe('s1')
-			expect(submitted.delivery).toBe('chat')
-			// Attachments preserved via spread of the incoming prompt.
-			expect(submitted.files).toEqual(['a.ts'])
-			expect(submitted.agents).toEqual(['code'])
-			expect(submitted.metadata).toEqual({
-				wayforge: { command: 'alpha', arguments: 'extra args' },
-			})
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({
+			sessionID: 's1',
+			prompt: {
+				text: 'extra args',
+				files: ['a.ts'],
+				agents: ['code'],
+			},
+			delivery: 'chat',
+		})
+		expect(prompted).toHaveLength(1)
+		const submitted = prompted[0]!
+		expect(submitted.text).toContain('Run the test command with:')
+		expect(submitted.text).toContain('extra args')
+		expect(submitted.text).not.toContain('$ARGUMENTS')
+		expect(submitted.sessionID).toBe('s1')
+		expect(submitted.delivery).toBe('chat')
+		// Attachments preserved via spread of the incoming prompt.
+		expect(submitted.files).toEqual(['a.ts'])
+		expect(submitted.agents).toEqual(['code'])
+		expect(submitted.metadata).toEqual({
+			wayforge: { command: 'alpha', arguments: 'extra args' },
+		})
 	})
 
 	it('execute appends non-empty arguments after a blank line when the template has no placeholder', async () => {
 		const root = await makeCommandsDir({
 			'plain.md': TEMPLATE.replace('\n\n$ARGUMENTS', ''),
 		})
-		try {
-			const { ctx, added, prompted } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await execute({
-				sessionID: 's2',
-				prompt: { text: 'appended args' },
-			})
-			const submitted = prompted[0]!
-			expect(submitted.text).toBe(
-				'Run the test command with:\n\nappended args',
-			)
-			expect(submitted.metadata).toEqual({
-				wayforge: { command: 'plain', arguments: 'appended args' },
-			})
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({
+			sessionID: 's2',
+			prompt: { text: 'appended args' },
+		})
+		const submitted = prompted[0]!
+		expect(submitted.text).toBe(
+			'Run the test command with:\n\nappended args',
+		)
+		expect(submitted.metadata).toEqual({
+			wayforge: { command: 'plain', arguments: 'appended args' },
+		})
 	})
 
 	it('execute switches the session agent when frontmatter declares agent:', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		try {
-			const { ctx, added, switched, prompted } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await execute({ sessionID: 's3', prompt: { text: '' } })
-			expect(switched).toEqual([{ sessionID: 's3', agent: 'planner' }])
-			expect(prompted).toHaveLength(1)
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added, switched, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's3', prompt: { text: '' } })
+		expect(switched).toEqual([{ sessionID: 's3', agent: 'planner' }])
+		expect(prompted).toHaveLength(1)
 	})
 
 	it('fails safe when the commands directory is missing', async () => {
 		const root = await makeTempDir('wayforge-empty-')
-		try {
-			const { ctx, added } = makeCommandsContext(root)
-			await expect(
-				wayforgeCommandsV2.setup(ctx as never),
-			).resolves.toEqual({})
-			expect(added).toHaveLength(0)
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added } = makeCommandsContext(root)
+		await expect(wayforgeCommandsV2.setup(ctx as never)).resolves.toEqual(
+			{},
+		)
+		expect(added).toHaveLength(0)
 	})
 
 	it('fails safe when ctx.command.transform is missing', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		try {
-			const { ctx, added } = makeCommandsContext(root, false)
-			await expect(
-				wayforgeCommandsV2.setup(ctx as never),
-			).resolves.toEqual({})
-			expect(added).toHaveLength(0)
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added } = makeCommandsContext(root, false)
+		await expect(wayforgeCommandsV2.setup(ctx as never)).resolves.toEqual(
+			{},
+		)
+		expect(added).toHaveLength(0)
 	})
 
 	it('skips malformed templates without crashing setup', async () => {
@@ -731,41 +703,31 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			'bad.md': 'no frontmatter here',
 			'empty.md': '---\ndescription: only frontmatter\n---\n',
 		})
-		try {
-			const { ctx, added } = makeCommandsContext(root)
-			await expect(
-				wayforgeCommandsV2.setup(ctx as never),
-			).resolves.toEqual({})
-			expect(added).toHaveLength(1)
-			expect(added[0]!.name).toBe('good')
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added } = makeCommandsContext(root)
+		await expect(wayforgeCommandsV2.setup(ctx as never)).resolves.toEqual(
+			{},
+		)
+		expect(added).toHaveLength(1)
+		expect(added[0]!.name).toBe('good')
 	})
 
 	it('handles CRLF templates without leaking carriage returns', async () => {
 		const root = await makeCommandsDir({
 			'crlf.md': TEMPLATE.replace(/\n/g, '\r\n'),
 		})
-		try {
-			const { ctx, added, prompted } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			expect(added).toHaveLength(1)
-			expect(added[0]!.description).not.toContain('\r')
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await execute({
-				sessionID: 's-crlf',
-				prompt: { text: 'args here' },
-			})
-			const submitted = prompted[0]!
-			expect(submitted.text).not.toContain('\r')
-			expect(submitted.text).toContain('Run the test command with:')
-			expect(submitted.text).toContain('args here')
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		expect(added).toHaveLength(1)
+		expect(added[0]!.description).not.toContain('\r')
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({
+			sessionID: 's-crlf',
+			prompt: { text: 'args here' },
+		})
+		const submitted = prompted[0]!
+		expect(submitted.text).not.toContain('\r')
+		expect(submitted.text).toContain('Run the test command with:')
+		expect(submitted.text).toContain('args here')
 	})
 
 	it('skips templates with missing or empty description and unclosed frontmatter', async () => {
@@ -775,16 +737,12 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			'emptydesc.md': '---\ndescription:\n---\n\nBody text.\n',
 			'unclosed.md': '---\ndescription: never closed\n\nBody text.\n',
 		})
-		try {
-			const { ctx, added } = makeCommandsContext(root)
-			await expect(
-				wayforgeCommandsV2.setup(ctx as never),
-			).resolves.toEqual({})
-			expect(added).toHaveLength(1)
-			expect(added[0]!.name).toBe('good')
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added } = makeCommandsContext(root)
+		await expect(wayforgeCommandsV2.setup(ctx as never)).resolves.toEqual(
+			{},
+		)
+		expect(added).toHaveLength(1)
+		expect(added[0]!.name).toBe('good')
 	})
 
 	it('replaces every $ARGUMENTS placeholder', async () => {
@@ -796,17 +754,11 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			'First $ARGUMENTS then $ARGUMENTS',
 		].join('\n')
 		const root = await makeCommandsDir({ 'multi.md': multi })
-		try {
-			const { ctx, added, prompted } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await execute({ sessionID: 's-multi', prompt: { text: 'abc' } })
-			expect(prompted[0]!.text).toBe('First abc then abc')
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's-multi', prompt: { text: 'abc' } })
+		expect(prompted[0]!.text).toBe('First abc then abc')
 	})
 
 	it('submits the body unchanged when args are whitespace-only and there is no placeholder', async () => {
@@ -818,17 +770,11 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			'Plain body',
 		].join('\n')
 		const root = await makeCommandsDir({ 'plain.md': plain })
-		try {
-			const { ctx, added, prompted } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await execute({ sessionID: 's-plain', prompt: { text: '   ' } })
-			expect(prompted[0]!.text).toBe('Plain body')
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's-plain', prompt: { text: '   ' } })
+		expect(prompted[0]!.text).toBe('Plain body')
 	})
 
 	it('does not switch the agent when frontmatter has no agent:', async () => {
@@ -840,96 +786,68 @@ describe('wayforge-commands V2 setup with mock context', () => {
 			'Body $ARGUMENTS',
 		].join('\n')
 		const root = await makeCommandsDir({ 'noagent.md': noAgent })
-		try {
-			const { ctx, added, switched, prompted } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await execute({ sessionID: 's-noagent', prompt: { text: 'x' } })
-			expect(switched).toHaveLength(0)
-			expect(prompted).toHaveLength(1)
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added, switched, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ sessionID: 's-noagent', prompt: { text: 'x' } })
+		expect(switched).toHaveLength(0)
+		expect(prompted).toHaveLength(1)
 	})
 
 	it('execute is non-fatal when session.prompt throws', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		try {
-			const { ctx, added } = makeCommandsContext(root)
-			ctx.session.prompt = async () => {
-				throw new Error('prompt boom')
-			}
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await expect(
-				execute({ sessionID: 's-throw', prompt: { text: 'x' } }),
-			).resolves.toBeUndefined()
-		} finally {
-			await removeTempDir(root)
+		const { ctx, added } = makeCommandsContext(root)
+		ctx.session.prompt = async () => {
+			throw new Error('prompt boom')
 		}
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await expect(
+			execute({ sessionID: 's-throw', prompt: { text: 'x' } }),
+		).resolves.toBeUndefined()
 	})
 
 	it('execute is non-fatal when session.switchAgent throws and skips the prompt', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		try {
-			const { ctx, added, prompted } = makeCommandsContext(root)
-			ctx.session.switchAgent = async () => {
-				throw new Error('switch boom')
-			}
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await expect(
-				execute({ sessionID: 's-switch-throw', prompt: { text: 'x' } }),
-			).resolves.toBeUndefined()
-			expect(prompted).toHaveLength(0)
-		} finally {
-			await removeTempDir(root)
+		const { ctx, added, prompted } = makeCommandsContext(root)
+		ctx.session.switchAgent = async () => {
+			throw new Error('switch boom')
 		}
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await expect(
+			execute({ sessionID: 's-switch-throw', prompt: { text: 'x' } }),
+		).resolves.toBeUndefined()
+		expect(prompted).toHaveLength(0)
 	})
 
 	it('setup is non-fatal when ctx.command.transform throws', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		try {
-			const ctx = {
-				location: { directory: root },
-				command: {
-					transform: async () => {
-						throw new Error('transform boom')
-					},
+		const ctx = {
+			location: { directory: root },
+			command: {
+				transform: async () => {
+					throw new Error('transform boom')
 				},
-				session: {
-					switchAgent: async () => {},
-					prompt: async () => {},
-				},
-			}
-			await expect(
-				wayforgeCommandsV2.setup(ctx as never),
-			).resolves.toEqual({})
-		} finally {
-			await removeTempDir(root)
+			},
+			session: {
+				switchAgent: async () => {},
+				prompt: async () => {},
+			},
 		}
+		await expect(wayforgeCommandsV2.setup(ctx as never)).resolves.toEqual(
+			{},
+		)
 	})
 
 	it('execute does nothing without a sessionID', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		try {
-			const { ctx, added, switched, prompted } = makeCommandsContext(root)
-			await wayforgeCommandsV2.setup(ctx as never)
-			const execute = added[0]!.execute as (
-				context: unknown,
-			) => Promise<void>
-			await execute({ prompt: { text: 'x' } })
-			expect(switched).toHaveLength(0)
-			expect(prompted).toHaveLength(0)
-		} finally {
-			await removeTempDir(root)
-		}
+		const { ctx, added, switched, prompted } = makeCommandsContext(root)
+		await wayforgeCommandsV2.setup(ctx as never)
+		const execute = added[0]!.execute as (context: unknown) => Promise<void>
+		await execute({ prompt: { text: 'x' } })
+		expect(switched).toHaveLength(0)
+		expect(prompted).toHaveLength(0)
 	})
 })
 

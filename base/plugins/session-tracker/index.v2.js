@@ -1,5 +1,8 @@
 import { Plugin } from "@opencode/plugin";
-import { createSessionTracker } from "../lib/session-summary.js";
+import {
+  createSessionTracker,
+  TOKEN_SUMMARY_DESCRIPTION,
+} from "../lib/session-summary.js";
 import { subscribeEvents } from "../lib/subscribe-events.js";
 
 // OpenCode 2.x entrypoint (V2 plugin SDK). Mirrors V1 index.js semantics
@@ -34,8 +37,7 @@ export default Plugin.define({
     await ctx.tool.transform((editor) => {
       editor.add({
         name: "token_summary",
-        description:
-          "Return a structured token usage summary for the current session, including per-agent token totals, tool invocation counts, and command invocation counts.",
+        description: TOKEN_SUMMARY_DESCRIPTION,
         options: { codemode: false },
         input: {
           type: "object",

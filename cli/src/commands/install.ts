@@ -528,7 +528,6 @@ function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 		.map((file) => posixPath(path.relative(repo, file)))
 		.filter(
 			(relPath) =>
-				!isRetiredOpenCodeCommandPointerPath(relPath) &&
 				!pointerPrefixes.some((prefix) => relPath.startsWith(prefix)),
 		)
 }
