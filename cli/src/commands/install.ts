@@ -214,9 +214,7 @@ export async function doInstall(
 				}
 			}
 
-			if (options.runtime === 'opencode') {
-				removeRetiredOpenCodeCommandPointer(repo, manifestPaths, ctx)
-			}
+			removeRetiredOpenCodeCommandPointer(repo, manifestPaths, ctx)
 
 			for (const relPath of manifestPaths) {
 				if (
@@ -416,7 +414,8 @@ function showIssueCredentialAdvisory(): void {
 // removable once installs made before the `.agents/` layout have upgraded.
 /**
  * Remove the retired `.opencode/commands` pointer directory once, before the
- * generic manifest loop sees it. Only a linked directory that still targets
+ * generic manifest loop sees it. Runs on any refresh (opencode, kilocode,
+ * claude, mixed installs). Only a linked directory that still targets
  * `../.agents/commands` is removed; unmanaged content there is left untouched.
  */
 function removeRetiredOpenCodeCommandPointer(

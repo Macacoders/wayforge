@@ -365,6 +365,35 @@ describe('install v2 runtime integration', () => {
 	)
 
 	it.skipIf(!symlinks)(
+		'removes a retired commands pointer on a kilocode refresh of a mixed install',
+		async () => {
+			await doInstall(installOptions(repo, 'kilocode'))
+			seedRetiredCommandsPointer(repo)
+			expect(readManagedManifest(repo)).toContain('.opencode/commands')
+			const logs = captureLogs()
+
+			await doInstall(installOptions(repo, 'kilocode'))
+
+			expect(
+				logs.some((line) =>
+					line.includes(
+						'removed retired pointer: .opencode/commands',
+					),
+				),
+			).toBe(true)
+			expect(readManagedManifest(repo)).not.toContain(
+				'.opencode/commands',
+			)
+			expect(
+				fs.pathExistsSync(path.join(repo, '.agents', 'commands')),
+			).toBe(true)
+			expect(
+				fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+			).toBe(false)
+		},
+	)
+
+	it.skipIf(!symlinks)(
 		'leaves a retired commands pointer untouched in a dry-run refresh',
 		async () => {
 			await doInstall(installOptions(repo, 'opencode'))

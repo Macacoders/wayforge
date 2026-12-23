@@ -81,7 +81,11 @@ describe('V1 ponytail plugin', () => {
 	it('system transform keeps mode overrides per session', async () => {
 		const plugin = await ponytailServer({} as never)
 		await plugin['command.execute.before']!(
-			{ command: '/ponytail lite', sessionID: 'v1-lite' } as never,
+			{
+				command: 'ponytail',
+				arguments: 'lite',
+				sessionID: 'v1-lite',
+			} as never,
 			{} as never,
 		)
 		const transform = plugin['experimental.chat.system.transform']!
@@ -104,7 +108,11 @@ describe('V1 ponytail plugin', () => {
 	it('command hook stores a valid /ponytail mode for that session only', async () => {
 		const plugin = await ponytailServer({} as never)
 		await plugin['command.execute.before']!(
-			{ command: '/ponytail lite', sessionID: 'v1-cmd' } as never,
+			{
+				command: 'ponytail',
+				arguments: 'lite',
+				sessionID: 'v1-cmd',
+			} as never,
 			{} as never,
 		)
 		expect(getMode('v1-cmd')).toBe('lite')
@@ -115,15 +123,35 @@ describe('V1 ponytail plugin', () => {
 		const plugin = await ponytailServer({} as never)
 		const sessionID = 'v1-invalid'
 		await plugin['command.execute.before']!(
-			{ command: '/ponytail bogus', sessionID } as never,
+			{ command: 'ponytail', arguments: 'bogus', sessionID } as never,
 			{} as never,
 		)
 		expect(getMode(sessionID)).toBe('full')
 		await plugin['command.execute.before']!(
-			{ command: '/other thing', sessionID } as never,
+			{ command: 'other', arguments: 'thing', sessionID } as never,
 			{} as never,
 		)
 		expect(getMode(sessionID)).toBe('full')
+	})
+
+	it('command hook keeps the default mode when arguments are missing', async () => {
+		const plugin = await ponytailServer({} as never)
+		const sessionID = 'v1-no-args'
+		await plugin['command.execute.before']!(
+			{ command: 'ponytail', sessionID } as never,
+			{} as never,
+		)
+		expect(getMode(sessionID)).toBe('full')
+	})
+
+	it('command hook still accepts raw /ponytail <mode> text as fallback', async () => {
+		const plugin = await ponytailServer({} as never)
+		const sessionID = 'v1-raw'
+		await plugin['command.execute.before']!(
+			{ command: '/ponytail lite', sessionID } as never,
+			{} as never,
+		)
+		expect(getMode(sessionID)).toBe('lite')
 	})
 })
 
