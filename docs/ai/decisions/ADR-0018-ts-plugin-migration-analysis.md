@@ -177,7 +177,7 @@ Agent prompts are the primary instruction source and behavioral documentation. T
 5. **Register existing plugins** (token-counter, session-tracker) in the generated config automatically
 
 ### Phase 4 (future)
-6. **Reassess command migration** — if OpenCode adds plugin command registration, evaluate
+6. **Reassess command migration** — if OpenCode adds plugin command registration, evaluate *(Closed 2026-12-21: reassessed and executed via ADR-0051 Decision 4a — OpenCode V2 command registration is delivered by the `wayforge-commands` plugin using `ctx.command.transform`; command bodies remain Markdown in `.agents/commands/*.md` and are registered at runtime by the plugin.)*
 7. **Reassess metadata migration** — if OpenCode adds agent config hooks, evaluate
 
 ### Not recommended for migration

@@ -57,7 +57,7 @@ check-node:
 	@echo "==> Prettier"
 	@cd cli && npx prettier --check src/
 	@echo "==> Plugin syntax check"
-	@$(foreach f,$(wildcard base/plugins/*/*.js),node --check "$(f)" && )echo "Plugin syntax checks passed."
+	@$(foreach f,$(wildcard base/plugins/*/*.js base/plugins/*/*.mjs),node --check "$(f)" && )echo "Plugin syntax checks passed."
 	@echo "Node checks passed."
 
 fix-node:

@@ -24,6 +24,22 @@ const RELEASE_TAG_PATH = "/Macacoders/wayforge/releases/tag/";
 const USER_AGENT = "wayforge-update-notifier";
 const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)$/;
 
+/** Empty check status returned when the check is disabled or cannot run. */
+const EMPTY_CHECK_STATUS = Object.freeze({
+  checked: false,
+  updateAvailable: false,
+  latestVersion: null,
+  installedVersion: null,
+  notifiedVersion: null,
+});
+
+/** Empty notify result returned when the notify path cannot run or fails. */
+const EMPTY_NOTIFY_RESULT = Object.freeze({
+  checked: false,
+  updateAvailable: false,
+  notified: false,
+});
+
 export function parseSemver(value) {
   if (typeof value !== "string") return null;
   const match = SEMVER_RE.exec(value.trim());
@@ -200,7 +216,7 @@ async function resolveLatestVersion() {
   return parseRedirectTag(new URL(location, requestUrl));
 }
 
-function buildToastMessage(latestVersion, installedVersion) {
+export function buildToastMessage(latestVersion, installedVersion) {
   const latest = latestVersion.replace(/^v/, "");
   const installed = installedVersion.replace(/^v/, "");
   return `wayforge v${latest} is available (installed v${installed}). Run \`wfg upgrade\` to update.`;
@@ -215,25 +231,31 @@ async function showToast(client, message) {
 }
 
 /**
- * Factory returning `{ checkAndNotify }`. Reads `client` and `env` from options;
- * all I/O failures are silent no-ops and never block the session.
+ * Factory returning `{ check, checkAndNotify, ack }`. Reads `client` and `env`
+ * from options; all I/O failures are silent no-ops and never block the session.
  */
 export function createNotifier(options = {}) {
   const { client = null, env = process.env } = options;
 
-  let inFlight = null;
+  let checkInFlight = null;
+  let notifyInFlight = null;
   let memoryCache = null;
 
-  async function run() {
+  /**
+   * Gate/install-prefix/VERSION/cache/fetch logic without any toast side
+   * effect: `notifiedVersion` is preserved but never set here. Used directly
+   * by the V2 RPC layer (the TUI owns toast display) and by `checkAndNotify`.
+   */
+  async function runCheck() {
     // Runtime gate: disabled by default, no cache read / network / toast.
     if (!isUpdateCheckEnabled(env)) {
-      return { checked: false, updateAvailable: false, notified: false };
+      return EMPTY_CHECK_STATUS;
     }
 
     const prefix = resolveInstallPrefix(env);
     const current = await resolveInstalledVersion(prefix);
     if (!current) {
-      return { checked: false, updateAvailable: false, notified: false };
+      return EMPTY_CHECK_STATUS;
     }
 
     const resolvedCachePath = resolveCachePath(env);
@@ -258,37 +280,87 @@ export function createNotifier(options = {}) {
     }
 
     const updateAvailable = latestVersion ? isNewer(current, latestVersion) : false;
-    const shouldNotify = updateAvailable && cache?.notifiedVersion !== latestVersion;
-    if (shouldNotify) {
-      await showToast(client, buildToastMessage(latestVersion, current));
-    }
 
     // Failed lookups still advance `lastChecked` best-effort so an outage
-    // cannot add a 5-second timeout to every session. A failed write falls
-    // back to the in-process state so one session never toasts repeatedly.
-    if (fetched || shouldNotify) {
+    // cannot add a 5-second timeout to every session. `notifiedVersion` is
+    // preserved untouched — only `ack()` (or the V1 toast path) sets it.
+    if (fetched) {
       cache = {
         schemaVersion: SCHEMA_VERSION,
         lastChecked: new Date(checkedAt).toISOString(),
         latestVersion,
-        notifiedVersion: shouldNotify ? latestVersion : (cache?.notifiedVersion ?? null),
+        notifiedVersion: cache?.notifiedVersion ?? null,
       };
       memoryCache = cache;
       await writeCache(resolvedCachePath, cache);
     }
 
-    return { checked: true, updateAvailable, notified: shouldNotify };
+    return {
+      checked: true,
+      updateAvailable,
+      latestVersion,
+      installedVersion: current,
+      notifiedVersion: cache?.notifiedVersion ?? null,
+    };
+  }
+
+  /**
+   * Check-only lookup for the V2 RPC layer: same gate/cache/fetch semantics
+   * as `checkAndNotify`, but never toasts and never sets `notifiedVersion`.
+   * Concurrent calls share one in-flight check.
+   */
+  async function check() {
+    if (checkInFlight) return checkInFlight;
+    checkInFlight = runCheck()
+      .catch(() => EMPTY_CHECK_STATUS)
+      .finally(() => {
+        checkInFlight = null;
+      });
+    return checkInFlight;
+  }
+
+  /**
+   * Record `notifiedVersion` in memory/cache so the version is not toasted
+   * again. No-op false when no cache exists or the version is not semver.
+   */
+  async function ack(version) {
+    if (typeof version !== "string") return false;
+    const normalized = version.trim();
+    if (!parseSemver(normalized)) return false;
+    const resolvedCachePath = resolveCachePath(env);
+    if (!memoryCache) {
+      memoryCache = await readCache(resolvedCachePath);
+      if (!memoryCache) return false;
+    }
+    memoryCache = { ...memoryCache, notifiedVersion: normalized };
+    return writeCache(resolvedCachePath, memoryCache);
+  }
+
+  async function runNotify() {
+    const status = await check();
+    if (!status.checked) {
+      return EMPTY_NOTIFY_RESULT;
+    }
+
+    const shouldNotify =
+      status.updateAvailable && status.notifiedVersion !== status.latestVersion;
+    if (shouldNotify) {
+      await showToast(client, buildToastMessage(status.latestVersion, status.installedVersion));
+      await ack(status.latestVersion);
+    }
+
+    return { checked: true, updateAvailable: status.updateAvailable, notified: shouldNotify };
   }
 
   async function checkAndNotify() {
-    if (inFlight) return inFlight;
-    inFlight = run()
-      .catch(() => ({ checked: false, updateAvailable: false, notified: false }))
+    if (notifyInFlight) return notifyInFlight;
+    notifyInFlight = runNotify()
+      .catch(() => EMPTY_NOTIFY_RESULT)
       .finally(() => {
-        inFlight = null;
+        notifyInFlight = null;
       });
-    return inFlight;
+    return notifyInFlight;
   }
 
-  return { checkAndNotify };
+  return { check, checkAndNotify, ack };
 }

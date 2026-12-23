@@ -5,9 +5,9 @@ import type { ManifestContext } from './context.js'
 import { ensureDir } from './files.js'
 import {
 	ARTIFACT_ROOT,
-	POINTER_CATEGORIES,
 	RUNTIME_POINTER_DIRS,
 	isPointerPath,
+	pointerCategoriesFor,
 	posixPath,
 } from './layout.js'
 import { managedTrackFile, readManagedManifest } from './manifest.js'
@@ -100,24 +100,28 @@ function collectResiduals(
 	return found
 }
 
-/** True when a runtime pointer is a link to its canonical `.agents` target. */
-export function isValidRuntimePointer(repo: string, relPath: string): boolean {
-	if (!isPointerPath(relPath)) return false
+/** True when `relPath` is a linked directory to `.agents/<category>`. */
+export function isCanonicalPointer(repo: string, relPath: string): boolean {
 	const link = path.join(repo, relPath)
 	if (isLinkedDirectory(path.dirname(link))) return false
 	const existing = lstatIfExists(link)
 	if (!existing || (!existing.isSymbolicLink() && !existing.isDirectory())) {
 		return false
 	}
-	const category = path.basename(relPath)
 	try {
 		return pointsAt(
 			link,
-			posixPath(path.join('..', ARTIFACT_ROOT, category)),
+			posixPath(path.join('..', ARTIFACT_ROOT, path.basename(relPath))),
 		)
 	} catch {
 		return false
 	}
+}
+
+/** True when a runtime pointer is a link to its canonical `.agents` target. */
+export function isValidRuntimePointer(repo: string, relPath: string): boolean {
+	if (!isPointerPath(relPath)) return false
+	return isCanonicalPointer(repo, relPath)
 }
 
 export function pointsAt(link: string, relativeTarget: string): boolean {
@@ -208,7 +212,9 @@ export function ensureRuntimePointers(
 		residuals.push(pointerRoot)
 	}
 
-	for (const category of residuals.length === 0 ? POINTER_CATEGORIES : []) {
+	for (const category of residuals.length === 0
+		? pointerCategoriesFor(runtime)
+		: []) {
 		const link = path.join(repo, pointerRoot, category)
 		const managedRel = posixPath(path.relative(repo, link))
 		const relativeTarget = posixPath(

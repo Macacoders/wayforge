@@ -49,7 +49,7 @@ TypeScript (CLI): Prettier via `.prettierrc` — no semicolons, single quotes, t
 
 ## Boundaries
 
-1. **Source vs generated** — edit `base/**`, never the gitignored `.agents/`, runtime pointer directories (`.opencode/agents`, `.opencode/commands`, `.kilo/agents`, `.kilo/commands`), or generated configs (`opencode.jsonc`, `kilo.jsonc`).
+1. **Source vs generated** — edit `base/**`, never the gitignored `.agents/`, runtime pointer directories (`.opencode/agents`, `.kilo/agents`, `.kilo/commands`), or generated configs (`opencode.jsonc`, `kilo.jsonc`).
 2. **Template preservation** — keep `base/AGENTS.md` generic with placeholders; root `AGENTS.md` is this repo's curated guidance.
 3. **Secrets** — never commit `.env*`, `.gh-config/`, tokens, or auth state.
 4. **Installer safety** — always `--dry-run` first; `--force` overwrites managed output deliberately.

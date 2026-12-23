@@ -308,4 +308,149 @@ describe("renderAgentWithCentralPermissions", () => {
 
     expect(fs.pathExistsSync(dst)).toBe(false);
   });
+
+  it("inserts only the permission block after description", () => {
+    const src = path.join(tmpDir, "testagent.md");
+    const dst = path.join(tmpDir, "testagent-out.md");
+
+    fs.writeFileSync(
+      src,
+      ["---", "name: testagent", "description: A test agent", "---", "# Content"].join(
+        "\n",
+      ) + "\n",
+    );
+
+    renderAgentWithCentralPermissions(
+      src,
+      dst,
+      "planner",
+      permissionsFile,
+      makeCtx(),
+    );
+
+    const lines = fs.readFileSync(dst, "utf8").split("\n");
+    const descIdx = lines.findIndex((line) =>
+      line.startsWith("description:"),
+    );
+    expect(lines[descIdx + 1]).toBe("permission:");
+    const endFmIdx = lines.findIndex(
+      (line, idx) => idx > descIdx && line === "---",
+    );
+    const permIdx = lines.indexOf("permission:");
+    expect(permIdx).toBeGreaterThan(descIdx);
+    expect(endFmIdx).toBeGreaterThan(permIdx);
+    expect(
+      lines.some((line) => /^permissions:/.test(line)),
+    ).toBe(false);
+  });
+
+  it("replaces an existing permission/permissions pair idempotently", () => {
+    const src = path.join(tmpDir, "testagent.md");
+    const dst = path.join(tmpDir, "testagent-out.md");
+
+    fs.writeFileSync(
+      src,
+      [
+        "---",
+        "name: testagent",
+        "description: A test agent",
+        "permission:",
+        "  edit: deny",
+        "permissions:",
+        "  edit: deny",
+        "---",
+        "# Content",
+      ].join("\n") + "\n",
+    );
+
+    renderAgentWithCentralPermissions(
+      src,
+      dst,
+      "planner",
+      permissionsFile,
+      makeCtx(),
+    );
+    const first = fs.readFileSync(dst, "utf8");
+    expect(first).not.toContain("edit: deny");
+    expect(first).not.toMatch(/^permissions:/m);
+
+    renderAgentWithCentralPermissions(
+      dst,
+      dst,
+      "planner",
+      permissionsFile,
+      makeCtx(),
+    );
+    const second = fs.readFileSync(dst, "utf8");
+    expect(second).toBe(first);
+  });
+
+  it("normalizes CRLF source to LF output with a single permission block", () => {
+    const src = path.join(tmpDir, "testagent.md");
+    const dst = path.join(tmpDir, "testagent-out.md");
+
+    fs.writeFileSync(
+      src,
+      ["---", "name: testagent", "description: A test agent", "---", "# Content"].join(
+        "\r\n",
+      ) + "\r\n",
+    );
+
+    renderAgentWithCentralPermissions(
+      src,
+      dst,
+      "planner",
+      permissionsFile,
+      makeCtx(),
+    );
+
+    const content = fs.readFileSync(dst, "utf8");
+    expect(content).not.toContain("\r");
+    expect(content).toContain("permission:");
+    expect(content).not.toMatch(/^permissions:/m);
+  });
+
+  it("renders no permissions: key for any agent", () => {
+    for (const agent of allAgents) {
+      const src = path.join(tmpDir, `${agent}.md`);
+      const dst = path.join(tmpDir, `${agent}-out.md`);
+      fs.writeFileSync(
+        src,
+        [
+          "---",
+          `name: ${agent}`,
+          "description: A test agent",
+          "---",
+          "# Content",
+        ].join("\n") + "\n",
+      );
+
+      renderAgentWithCentralPermissions(
+        src,
+        dst,
+        agent,
+        permissionsFile,
+        makeCtx(),
+      );
+
+      const content = fs.readFileSync(dst, "utf8");
+      expect(content).toContain("permission:");
+      expect(content).not.toMatch(/^permissions:/m);
+    }
+  });
+
+  it("rejects legacy frontmatter fields in base agents", () => {
+    const codeFm = fs.readFileSync(path.join(agentsDir, "code.md"), "utf8");
+    expect(codeFm).not.toMatch(/^temperature\s*:/m);
+
+    const rejected = /^(temperature|top_p|prompt|tools|disable|maxSteps)\s*:/m;
+    for (const agent of allAgents) {
+      const content = fs.readFileSync(
+        path.join(agentsDir, `${agent}.md`),
+        "utf8",
+      );
+      const frontmatter = content.split("---")[1] ?? "";
+      expect(frontmatter).not.toMatch(rejected);
+    }
+  });
 });

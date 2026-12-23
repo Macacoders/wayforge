@@ -3,8 +3,12 @@
   "version": "0.1.0",
   "type": "module",
   "main": "index.js",
+  "exports": {
+    ".": "./index.v2.js"
+  },
   "peerDependencies": {
-    "@opencode-ai/plugin": ">=1.15.0"
+    "@opencode-ai/plugin": ">=1.15.0",
+    "@opencode/plugin": ">=2"
   },
   "dependencies": {
     "gpt-tokenizer": "^3.4.0"

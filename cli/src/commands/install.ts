@@ -37,7 +37,7 @@ import {
 } from '../lib/claude.js'
 import {
 	syncGeneratedOpenCodeJsonc,
-	isLayoutStaleConfig,
+	isRuntimeConfigStale,
 	GenerateOptions,
 } from '../lib/config-gen.js'
 import { trackInstalledProject } from '../lib/tracking.js'
@@ -51,6 +51,7 @@ import {
 	CLAUDE_ROOT,
 	CONTENT_CATEGORIES,
 	LEGACY_ARTIFACT_ROOT,
+	RETIRED_OPENCODE_COMMAND_POINTER,
 	RUNTIMES,
 	configFileFor,
 	destRelFor,
@@ -63,6 +64,7 @@ import {
 } from '../lib/layout.js'
 import {
 	ensureRuntimePointers,
+	isCanonicalPointer,
 	isLinkedDirectory,
 	isValidRuntimePointer,
 } from '../lib/pointers.js'
@@ -192,9 +194,9 @@ export async function doInstall(
 				const selectedRuntime = runtime === options.runtime
 				// Never create a config for a runtime this repo did not install.
 				if (!selectedRuntime && !exists) continue
-				const shouldRegenerate = selectedRuntime
-					? savedForce || !exists || isLayoutStaleConfig(configPath)
-					: isLayoutStaleConfig(configPath)
+				const shouldRegenerate =
+					(selectedRuntime && (savedForce || !exists)) ||
+					isRuntimeConfigStale(runtime, configPath)
 				if (shouldRegenerate) {
 					syncGeneratedOpenCodeJsonc(
 						repo,
@@ -212,6 +214,8 @@ export async function doInstall(
 				}
 			}
 
+			removeRetiredOpenCodeCommandPointer(repo, manifestPaths, ctx)
+
 			for (const relPath of manifestPaths) {
 				if (
 					relPath === CLAUDE_MEMORY_FILE ||
@@ -219,6 +223,10 @@ export async function doInstall(
 				) {
 					// The Claude surface is re-projected wholesale below; the
 					// generic manifest loop only handles `.agents` content.
+					continue
+				}
+				if (relPath === RETIRED_OPENCODE_COMMAND_POINTER) {
+					// Handled once by removeRetiredOpenCodeCommandPointer above.
 					continue
 				}
 				if (isPointerPath(relPath)) {
@@ -404,6 +412,35 @@ function showIssueCredentialAdvisory(): void {
 
 // ponytail: temporal — the legacy `.opencode` migration helpers below are
 // removable once installs made before the `.agents/` layout have upgraded.
+/**
+ * Remove the retired `.opencode/commands` pointer directory once, before the
+ * generic manifest loop sees it. Runs on any refresh (opencode, kilocode,
+ * claude, mixed installs). Only a linked directory that still targets
+ * `../.agents/commands` is removed; unmanaged content there is left untouched.
+ */
+function removeRetiredOpenCodeCommandPointer(
+	repo: string,
+	manifestPaths: string[],
+	ctx: ManifestContext,
+): void {
+	if (!manifestPaths.includes(RETIRED_OPENCODE_COMMAND_POINTER)) {
+		return
+	}
+	if (!isCanonicalPointer(repo, RETIRED_OPENCODE_COMMAND_POINTER)) {
+		return
+	}
+	const absolute = path.join(repo, RETIRED_OPENCODE_COMMAND_POINTER)
+	if (ctx.dryRun) {
+		ctx.log(
+			`DRY-RUN: would remove retired pointer: ${RETIRED_OPENCODE_COMMAND_POINTER}`,
+		)
+		return
+	}
+	rm(absolute, ctx)
+	ctx.log(`removed retired pointer: ${RETIRED_OPENCODE_COMMAND_POINTER}`)
+}
+
+/**
 /** Remove legacy managed files that were synced into the canonical tree. */
 function removeManagedLegacyPaths(
 	repo: string,
@@ -411,6 +448,9 @@ function removeManagedLegacyPaths(
 	ctx: ManifestContext,
 ): void {
 	for (const relPath of manifestPaths) {
+		if (relPath === RETIRED_OPENCODE_COMMAND_POINTER) {
+			continue
+		}
 		if (!isCleanupEligibleLegacyPath(repo, relPath, manifestPaths)) {
 			continue
 		}
@@ -449,11 +489,33 @@ function pruneEmptyDirs(dir: string, ctx: ManifestContext): void {
 }
 
 /**
+ * List legacy-tree entries without following links: regular files and link
+ * entries are leaves; linked directories are reported but never traversed.
+ */
+function walkLegacyEntries(dir: string): string[] {
+	const entries: string[] = []
+	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+		const full = path.join(dir, entry.name)
+		if (isLinkedDirectory(full) || entry.isSymbolicLink()) {
+			entries.push(full)
+			continue
+		}
+		if (entry.isDirectory()) {
+			entries.push(...walkLegacyEntries(full))
+		} else if (entry.isFile()) {
+			entries.push(full)
+		}
+	}
+	return entries
+}
+
+/**
  * Non-managed files still under the legacy tree. Managed files are excluded so
  * a dry-run reports the same residuals it would leave after a real cleanup.
  * Paths under this runtime's pointer directories are excluded too, because
  * `ensureRuntimePointers` already reports them (both share the pointer list
- * declared in `layout.ts`).
+ * declared in `layout.ts`). Link entries are reported as residual paths without
+ * being followed or deleted, including wrong-target/untracked symlinks.
  */
 function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 	const root = path.join(repo, LEGACY_ARTIFACT_ROOT)
@@ -465,7 +527,7 @@ function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 	}
 	const pointerPrefixes = pointerPathsFor(runtime).map((p) => `${p}/`)
 	const manifestPaths = readManagedManifest(repo)
-	return walkFiles(root)
+	return walkLegacyEntries(root)
 		.filter(
 			(file) =>
 				!isCleanupEligibleLegacyPath(
@@ -475,6 +537,7 @@ function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 				),
 		)
 		.map((file) => posixPath(path.relative(repo, file)))
+		.filter((relPath) => !isPointerPath(relPath))
 		.filter(
 			(relPath) =>
 				!pointerPrefixes.some((prefix) => relPath.startsWith(prefix)),

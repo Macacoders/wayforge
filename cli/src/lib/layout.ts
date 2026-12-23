@@ -54,7 +54,6 @@ export interface RuntimeShape {
 	schemaUrl: string
 	/** Top-level key names used by the runtime's config schema. */
 	keys: RuntimeShapeKeys
-	// ponytail: temporal — no production consumer until Plan B (#278) switches plugin emission to this descriptor
 	/** Repo-relative plugin entrypoints, POSIX separators. */
 	pluginEntries: readonly string[]
 	/** Minimum OpenCode major version; undefined when not applicable. */
@@ -66,6 +65,14 @@ function pluginEntry(name: string, file?: string): string {
 		? `./${ARTIFACT_ROOT}/plugins/${name}/${file}`
 		: `./${ARTIFACT_ROOT}/plugins/${name}`
 }
+
+/** Plugins registered by default; #273 owns `--plugins` selection. */
+export const DEFAULT_PLUGIN_ENTRIES = ['ponytail', 'wayforge-commands'].map(
+	(name) => pluginEntry(name),
+)
+
+/** Generated config entry for the bundled plugin. */
+export const PLUGIN_ENTRY = pluginEntry('ponytail', 'ponytail.mjs')
 
 /** Runtime-specific config shape data; the single source of truth. */
 export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
@@ -79,7 +86,7 @@ export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 			permissions: 'permissions',
 		},
 		pluginEntries: [
-			pluginEntry('ponytail'),
+			...DEFAULT_PLUGIN_ENTRIES,
 			pluginEntry('session-tracker'),
 			pluginEntry('token-counter'),
 			pluginEntry('wayforge-update'),
@@ -96,7 +103,7 @@ export const RUNTIME_SHAPES: Record<ConfigRuntime, RuntimeShape> = {
 			permissions: 'permission',
 		},
 		pluginEntries: [
-			pluginEntry('ponytail', 'ponytail.mjs'),
+			PLUGIN_ENTRY,
 			pluginEntry('session-tracker', 'index.js'),
 			pluginEntry('token-counter', 'index.js'),
 			pluginEntry('wayforge-update', 'kilo.js'),
@@ -117,6 +124,11 @@ export function configFileFor(runtime: Runtime): string | null {
 	return isConfigRuntime(runtime) ? RUNTIME_SHAPES[runtime].configFile : null
 }
 
+/** True when `relativePath` is a generated runtime config file. */
+export function isGeneratedConfigPath(relativePath: string): boolean {
+	return RUNTIMES.some((runtime) => configFileFor(runtime) === relativePath)
+}
+
 /** Schema URL referenced by a runtime's generated config. */
 export function schemaUrlFor(runtime: Runtime): string {
 	if (!isConfigRuntime(runtime)) {
@@ -125,7 +137,6 @@ export function schemaUrlFor(runtime: Runtime): string {
 	return RUNTIME_SHAPES[runtime].schemaUrl
 }
 
-// ponytail: temporal — test-only accessor until Plan B (#278) wires plugin emission
 /** Plugin entrypoints for a runtime, as a fresh array. */
 export function pluginEntriesFor(runtime: Runtime): string[] {
 	if (!isConfigRuntime(runtime)) {
@@ -134,14 +145,34 @@ export function pluginEntriesFor(runtime: Runtime): string[] {
 	return [...RUNTIME_SHAPES[runtime].pluginEntries]
 }
 
+/** Categories a runtime may reach through a pointer directory. */
+type PointerCategory = 'agents' | 'commands'
+
+/** Runtime-specific pointer categories; OpenCode V2 serves commands through the `wayforge-commands` plugin instead of a markdown pointer. */
+const RUNTIME_POINTER_CATEGORIES: Partial<
+	Record<Runtime, readonly PointerCategory[]>
+> = {
+	opencode: ['agents'],
+	kilocode: ['agents', 'commands'],
+}
+
 /** Categories reached through a runtime directory pointer. */
-export const POINTER_CATEGORIES = ['agents', 'commands'] as const
+export function pointerCategoriesFor(
+	runtime: Runtime,
+): readonly PointerCategory[] {
+	return RUNTIME_POINTER_CATEGORIES[runtime] ?? []
+}
+
+/** OpenCode pointer retired in favor of plugin-owned commands (issue #279). */
+export const RETIRED_OPENCODE_COMMAND_POINTER = '.opencode/commands'
 
 /** Repo-relative pointer directories for a runtime; empty for projection runtimes like Claude. */
 export function pointerPathsFor(runtime: Runtime): string[] {
 	const root = RUNTIME_POINTER_DIRS[runtime]
 	if (!root) return []
-	return POINTER_CATEGORIES.map((category) => `${root}/${category}`)
+	return pointerCategoriesFor(runtime).map(
+		(category) => `${root}/${category}`,
+	)
 }
 
 /** Every runtime's pointer directories. */
@@ -158,9 +189,6 @@ export function posixPath(p: string): string {
 export function isPointerPath(relPath: string): boolean {
 	return POINTER_PATHS.includes(posixPath(relPath))
 }
-
-/** Generated config entry for the bundled plugin. */
-export const PLUGIN_ENTRY = `./${ARTIFACT_ROOT}/plugins/ponytail/ponytail.mjs`
 
 /** Generated config path for skill discovery. */
 export const SKILLS_CONFIG_PATH = `./${ARTIFACT_ROOT}/skills`

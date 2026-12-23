@@ -3,6 +3,8 @@
 Date: 2026-06-25
 Status: Accepted
 
+> **Amended 2026-12-23:** ponytail mode is session-scoped in memory and never persisted (no `~/.config/opencode/.ponytail-active` state file; new sessions/projects start at `PONYTAIL_DEFAULT_MODE` or `full`). `/ponytail <mode>` overrides the default for its session; the V1 system hook uses the documented `(input, output)` contract and reads `input.sessionID`. Local Kilo 7.3.8/7.8.17/7.9.0 V1 revalidation confirmed this hook contract and `/ponytail lite` system-prompt injection on 2026-12-23; OpenCode 2.6.1 confirmed context injection, session-scoped behavior, and the V2 `wayforge-commands` execute/metadata path via `POST /api/session/{id}/command` on 2026-12-23 (prompt hook received `metadata.wayforge = {command:"ponytail", arguments:"lite"}` and lite instructions were injected). Per-session overrides are cleared on `session.deleted` (V1 event hook and V2 event subscription; 2026-12-23).
+
 ## Context
 
 Our agents had Phase 1 reuse-first guidance ("inspect existing patterns before creating new logic") but lacked a structured discipline for deciding *when* new code is actually needed. The [ponytail](https://github.com/DietrichGebert/ponytail) project (MIT, v4.8.0) provides exactly this: a 7-rung ladder applied before any code, intensity levels (off/lite/full/ultra), and a `ponytail:` comment convention for deferred-simplification tracking.

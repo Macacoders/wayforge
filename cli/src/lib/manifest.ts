@@ -8,7 +8,7 @@ import {
 	type SyncTreeResult,
 } from './context.js'
 import { cp, ensureDir, rm, rmRf, writeFile } from './files.js'
-import { posixPath, sourceForDest } from './layout.js'
+import { isGeneratedConfigPath, posixPath, sourceForDest } from './layout.js'
 
 /** Read a file and split into lines, normalizing CRLF to LF. */
 export function readFileLines(filePath: string): string[] {
@@ -640,8 +640,7 @@ export function syncManagedPathFromManifest(
 	let srcFile = ''
 
 	if (
-		relativePath === 'opencode.jsonc' ||
-		relativePath === 'kilo.jsonc' ||
+		isGeneratedConfigPath(relativePath) ||
 		relativePath === 'CLAUDE.md' ||
 		relativePath.startsWith('.claude/')
 	) {

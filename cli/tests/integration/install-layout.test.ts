@@ -17,6 +17,7 @@ import {
 	sourceDir,
 } from '../helpers/install.js'
 import type { Runtime } from '../../src/types.js'
+import { parseGeneratedConfig } from '../helpers/schema.js'
 
 const RUNTIMES: Runtime[] = ['opencode', 'kilocode']
 
@@ -116,19 +117,28 @@ describe('install layout integration', () => {
 				path.join(repo, configFileFor(runtime)),
 				'utf8',
 			)
-			expect(config).toContain(
-				'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
-			)
-			expect(config).toContain(
-				runtime === 'opencode'
-					? '"skills": ["./.agents/skills"]'
-					: '"skills": { "paths": ["./.agents/skills"] }',
-			)
+			if (runtime === 'opencode') {
+				const parsed = parseGeneratedConfig(config) as Record<string, unknown>
+				expect(parsed.plugins).toEqual([
+					'./.agents/plugins/ponytail',
+					'./.agents/plugins/wayforge-commands',
+				])
+				expect(parsed.skills).toEqual(['./.agents/skills'])
+			} else {
+				expect(config).toContain(
+					'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
+				)
+				expect(config).toContain(
+					'"skills": { "paths": ["./.agents/skills"] }',
+				)
+			}
 			expect(config).not.toContain('.opencode/')
 
 			const pointerRoot = pointerRootFor(runtime)
 			expectPointer(repo, `${pointerRoot}/agents`, '.agents/agents')
-			expectPointer(repo, `${pointerRoot}/commands`, '.agents/commands')
+			if (runtime === 'kilocode') {
+				expectPointer(repo, `${pointerRoot}/commands`, '.agents/commands')
+			}
 
 			const otherRoot = runtime === 'opencode' ? '.kilo' : '.opencode'
 			expect(fs.pathExistsSync(path.join(repo, otherRoot))).toBe(false)
@@ -139,7 +149,9 @@ describe('install layout integration', () => {
 			expect(manifest).toContain('.agents/skills/intent/SKILL.md')
 			expect(manifest).toContain('.agents/plugins/ponytail/ponytail.mjs')
 			expect(manifest).toContain(`${pointerRoot}/agents`)
-			expect(manifest).toContain(`${pointerRoot}/commands`)
+			if (runtime === 'kilocode') {
+				expect(manifest).toContain(`${pointerRoot}/commands`)
+			}
 			expect(manifest).not.toContain('.opencode/agents/planner.md')
 		})
 
@@ -163,7 +175,9 @@ describe('install layout integration', () => {
 			expect(manifestAfter.sort()).toEqual(manifestBefore)
 			for (const pointerRel of [
 				`${pointerRootFor(runtime)}/agents`,
-				`${pointerRootFor(runtime)}/commands`,
+				...(runtime === 'kilocode'
+					? [`${pointerRootFor(runtime)}/commands`]
+					: []),
 			]) {
 				expect(
 					manifestAfter.filter((entry) => entry === pointerRel),
@@ -358,14 +372,12 @@ describe('install layout integration', () => {
 		expect(fs.pathExistsSync(path.join(repo, 'kilo.jsonc'))).toBe(true)
 
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
-		expectPointer(repo, '.opencode/commands', '.agents/commands')
 		expectPointer(repo, '.kilo/agents', '.agents/agents')
 		expectPointer(repo, '.kilo/commands', '.agents/commands')
 
 		const manifest = readManagedManifest(repo)
 		for (const pointerRel of [
 			'.opencode/agents',
-			'.opencode/commands',
 			'.kilo/agents',
 			'.kilo/commands',
 		]) {
@@ -379,13 +391,12 @@ describe('install layout integration', () => {
 	it.each([
 		{
 			providers: 'free-tier',
-			enabledProviders: '"enabled_providers": ["opencode"]',
+			enabledProviders: ['opencode'],
 			providerBlocks: [] as string[],
 		},
 		{
 			providers: 'openai,github-copilot',
-			enabledProviders:
-				'"enabled_providers": ["opencode", "openai", "github-copilot"]',
+			enabledProviders: ['opencode', 'openai', 'github-copilot'],
 			providerBlocks: ['"openai":', '"github-copilot":'],
 		},
 	])(
@@ -397,7 +408,8 @@ describe('install layout integration', () => {
 				path.join(repo, configFileFor('opencode')),
 				'utf8',
 			)
-			expect(config).toContain(enabledProviders)
+			const parsed = parseGeneratedConfig(config) as Record<string, unknown>
+			expect(parsed.enabled_providers).toEqual(enabledProviders)
 			expect(
 				fs.pathExistsSync(path.join(repo, '.agents', 'agents')),
 			).toBe(true)
@@ -418,12 +430,11 @@ describe('install layout integration', () => {
 				),
 			).toBe(true)
 			expectPointer(repo, '.opencode/agents', '.agents/agents')
-			expectPointer(repo, '.opencode/commands', '.agents/commands')
 
 			const manifest = readManagedManifest(repo)
 			expect(manifest).toContain('.agents/agents/planner.md')
 			expect(manifest).toContain('.opencode/agents')
-			expect(manifest).toContain('.opencode/commands')
+			expect(manifest).not.toContain('.opencode/commands')
 			for (const providerBlock of providerBlocks) {
 				expect(config).toContain(providerBlock)
 			}
@@ -437,9 +448,11 @@ describe('install layout integration', () => {
 			path.join(repo, configFileFor('opencode')),
 			'utf8',
 		)
-		expect(config).toContain(
-			'"enabled_providers": ["opencode", "openai-compatible"]',
-		)
+		const parsed = parseGeneratedConfig(config) as Record<string, unknown>
+		expect(parsed.enabled_providers).toEqual([
+			'opencode',
+			'openai-compatible',
+		])
 		expect(config).toContain('"openai-compatible":')
 		for (const model of [
 			'kimi-k2.6',
@@ -478,7 +491,6 @@ describe('install layout integration', () => {
 		).toBe(true)
 
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
-		expectPointer(repo, '.opencode/commands', '.agents/commands')
 
 		const agentsDir = path.join(repo, '.agents', 'agents')
 		const agentFiles = fs
@@ -495,10 +507,12 @@ describe('install layout integration', () => {
 			path.join(repo, configFileFor('opencode')),
 			'utf8',
 		)
-		expect(config).toContain(
-			'"plugin": ["./.agents/plugins/ponytail/ponytail.mjs"]',
-		)
-		expect(config).toContain('"skills": ["./.agents/skills"]')
+		const parsed = parseGeneratedConfig(config) as Record<string, unknown>
+		expect(parsed.plugins).toEqual([
+			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
+		])
+		expect(parsed.skills).toEqual(['./.agents/skills'])
 	})
 
 	it('uninstall removes the .agents tree, pointers, and manifest', async () => {

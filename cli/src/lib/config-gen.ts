@@ -5,6 +5,7 @@ import { ensureDir, rm, writeFile } from './files.js'
 import type { Provider, Runtime } from '../types.js'
 import { validateFreeTierRuntime, resolveDefaultModels } from './providers.js'
 import {
+	DEFAULT_PLUGIN_ENTRIES,
 	LEGACY_ARTIFACT_ROOT,
 	PLUGIN_ENTRY,
 	RUNTIME_SHAPES,
@@ -38,24 +39,33 @@ export function readFragment(sourceDir: string, subPath: string): string {
 	return normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized
 }
 
-export function buildEnabledProvidersJson(
+function buildEnabledProviderList(
 	selected: Provider[],
 	runtime: Runtime,
-): string {
-	const parts: string[] = []
+): string[] {
+	const providers: string[] = []
 
 	if (runtime === 'opencode') {
-		parts.push('"opencode"')
+		providers.push('opencode')
 	}
 
 	for (const provider of selected) {
 		if (provider === 'free-tier') {
 			continue
 		}
-		parts.push(`"${provider}"`)
+		providers.push(provider)
 	}
 
-	return parts.join(', ')
+	return providers
+}
+
+export function buildEnabledProvidersJson(
+	selected: Provider[],
+	runtime: Runtime,
+): string {
+	return buildEnabledProviderList(selected, runtime)
+		.map((provider) => `"${provider}"`)
+		.join(', ')
 }
 
 export function buildProviderBlockJson(
@@ -182,6 +192,94 @@ export function buildAgentBlockJson(
 	)
 }
 
+/** Translate a V1 model fragment into the native V2 `Config.ModelEncoded`. */
+function transformModelV2(
+	model: Record<string, unknown>,
+): Record<string, unknown> {
+	const { id, options, ...rest } = model
+	const out: Record<string, unknown> = { ...rest }
+	if (id !== undefined) {
+		out.modelID = id
+	}
+	if (options !== undefined) {
+		out.settings = options
+	}
+	return out
+}
+
+/** Translate a V1 provider fragment into the native V2 `Config.ProviderEncoded`. */
+function transformProviderV2(
+	provider: Record<string, unknown>,
+): Record<string, unknown> {
+	const { npm, options, models, ...rest } = provider
+	const out: Record<string, unknown> = { ...rest }
+	if (typeof npm === 'string') {
+		out.package = npm.startsWith('aisdk:') ? npm : `aisdk:${npm}`
+	}
+	if (options && typeof options === 'object') {
+		const { baseURL, headers, ...settings } = options as Record<
+			string,
+			unknown
+		>
+		const merged: Record<string, unknown> = {}
+		if (baseURL !== undefined) {
+			merged.baseURL = baseURL
+		}
+		Object.assign(merged, settings)
+		if (Object.keys(merged).length > 0) {
+			out.settings = merged
+		}
+		if (headers !== undefined) {
+			out.headers = headers
+		}
+	}
+	if (models && typeof models === 'object') {
+		out.models = Object.fromEntries(
+			Object.entries(
+				models as Record<string, Record<string, unknown>>,
+			).map(([key, model]) => [key, transformModelV2(model)]),
+		)
+	}
+	return out
+}
+
+/**
+ * Native V2 `providers` block: reuses the V1 fragment concatenation and
+ * translates each provider structurally (npm→package, options→settings/
+ * headers, model id→modelID, model options→settings).
+ */
+function buildProvidersV2(
+	selected: Provider[],
+	sourceDir: string,
+): Record<string, unknown> {
+	const block = buildProviderBlockJson(selected, 'opencode', sourceDir)
+	const v1 = JSON.parse(`{${block}}`) as Record<
+		string,
+		Record<string, unknown>
+	>
+	return Object.fromEntries(
+		Object.entries(v1).map(([key, provider]) => [
+			key,
+			transformProviderV2(provider),
+		]),
+	)
+}
+
+/**
+ * Native V2 `agents` block: reuses the V1 agent fragment (with hidden
+ * entries appended) and renames its top-level `agent` key to `agents`.
+ */
+function buildAgentsV2(
+	selected: Provider[],
+	sourceDir: string,
+): Record<string, unknown> {
+	const block = buildAgentBlockJson(selected, sourceDir, 'opencode')
+	const parsed = JSON.parse(`{${block}}`) as {
+		agent: Record<string, unknown>
+	}
+	return parsed.agent
+}
+
 export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 	validateFreeTierRuntime(opts.selected, opts.runtime)
 
@@ -197,6 +295,31 @@ export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 	}
 
 	const schemaUrl = schemaUrlFor(opts.runtime)
+
+	if (opts.runtime === 'opencode') {
+		const keys = RUNTIME_SHAPES[opts.runtime].keys
+		const config = {
+			$schema: schemaUrl,
+			enabled_providers: buildEnabledProviderList(
+				opts.selected,
+				opts.runtime,
+			),
+			// V2 schema rejects empty strings for `model`/`small_model`, so
+			// free-tier (no defaults) omits them entirely.
+			...(finalModel ? { model: finalModel } : {}),
+			...(finalSmallModel ? { small_model: finalSmallModel } : {}),
+			default_agent: 'planner',
+			share: 'disabled',
+			[keys.agents]: buildAgentsV2(opts.selected, opts.sourceDir),
+			[keys.providers]: buildProvidersV2(opts.selected, opts.sourceDir),
+			[keys.plugins]: [...DEFAULT_PLUGIN_ENTRIES],
+			skills: [SKILLS_CONFIG_PATH],
+			[keys.permissions]: [
+				{ action: 'skill', resource: '*', effect: 'allow' },
+			],
+		}
+		return `${MANAGED_OPENCODE_HEADER}\n${JSON.stringify(config, null, 2)}\n`
+	}
 
 	const enabledProvidersJson = buildEnabledProvidersJson(
 		opts.selected,
@@ -214,11 +337,9 @@ export function generateOpenCodeJsonc(opts: GenerateOptions): string {
 	)
 	const agentSection = agentBlock ? `${agentBlock},\n  ` : ''
 	// Kilo expects `skills` as an object with `paths`; a bare array is
-	// rejected as ConfigInvalidError. OpenCode keeps the array form.
-	const skillsLine =
-		opts.runtime === 'opencode'
-			? `"skills": ["${SKILLS_CONFIG_PATH}"],`
-			: `"skills": { "paths": ["${SKILLS_CONFIG_PATH}"] },`
+	// rejected as ConfigInvalidError. OpenCode (handled above) uses the
+	// array form.
+	const skillsLine = `"skills": { "paths": ["${SKILLS_CONFIG_PATH}"] },`
 
 	return `${MANAGED_OPENCODE_HEADER}
 {
@@ -250,36 +371,14 @@ function isLegacyLayoutContent(content: string): boolean {
 }
 
 /**
- * True when a wayforge-owned config still describes the legacy `.opencode`
- * layout (a migrated install deletes those plugins/skills), so it must be
- * regenerated instead of kept.
- */
-export function isLayoutStaleConfig(filePath: string): boolean {
-	if (!isManagedOpenCodeFile(filePath)) {
-		return false
-	}
-	return isLegacyLayoutContent(fs.readFileSync(filePath, 'utf8'))
-}
-
-// ponytail: debt — regex is content-wide, not top-level-scoped; it can match
-// nested keys such as AgentConfig.permission. Scope before wiring
-// isRuntimeConfigStale in Plan B (#278).
-/** Exact top-level key match: `"key":` with closing quote, not a substring. */
-function hasExactKey(content: string, key: string): boolean {
-	return new RegExp(`"${key}"\\s*:`).test(content)
-}
-
-// ponytail: temporal — unwired until Plan B (#278) lands V2 config emission
-/**
  * Runtime-aware staleness check for wayforge-managed configs. Beyond the
- * legacy-layout checks shared with `isLayoutStaleConfig`, an OpenCode config
- * is stale when it lacks any native V2 key or still carries a V1 singular
- * key. Kilo configs are only judged by the shared checks for as long as
- * Kilo stays V1.
+ * legacy-layout checks (`.opencode/` references or a missing `"skills"`
+ * key), an OpenCode config is stale when it lacks any native V2 key, still
+ * carries a V1 singular key (from `RUNTIME_SHAPES`), or its top-level
+ * `plugins` array is missing a default plugin entry (issue #279). Kilo
+ * configs are only judged by the legacy checks for as long as Kilo stays V1.
  *
- * Not wired into install yet: Plan B calls this after V2 config generation
- * lands (issue #278), so refreshing an OpenCode config does not regenerate
- * the current V1 shape and immediately judge it stale again.
+ * Wired into the install refresh loop.
  */
 export function isRuntimeConfigStale(
 	runtime: Runtime,
@@ -295,14 +394,40 @@ export function isRuntimeConfigStale(
 	if (runtime !== 'opencode') {
 		return false
 	}
+	// Strip the managed header comment line; the body is plain JSON.
+	const body = content.split('\n').slice(1).join('\n')
+	let parsed: unknown
+	try {
+		parsed = JSON.parse(body)
+	} catch {
+		return true
+	}
+	// Valid JSON that is not a plain object (e.g. `null`, `true`, `42`, or an
+	// array) cannot carry the required keys; treat it as stale.
+	if (
+		typeof parsed !== 'object' ||
+		parsed === null ||
+		Array.isArray(parsed)
+	) {
+		return true
+	}
+	const config = parsed as Record<string, unknown>
 	// Required native V2 keys for OpenCode and the V1 singular keys for
 	// kilocode come from the descriptor; Kilo stays V1, revisit if it ships
 	// V2 (issue #277).
 	const requiredKeys = Object.values(RUNTIME_SHAPES.opencode.keys)
 	const legacyKeys = Object.values(RUNTIME_SHAPES.kilocode.keys)
+	if (
+		requiredKeys.some((key) => !Object.hasOwn(config, key)) ||
+		legacyKeys.some((key) => Object.hasOwn(config, key))
+	) {
+		return true
+	}
+	const plugins = config[RUNTIME_SHAPES.opencode.keys.plugins]
 	return (
-		requiredKeys.some((key) => !hasExactKey(content, key)) ||
-		legacyKeys.some((key) => hasExactKey(content, key))
+		!Array.isArray(plugins) ||
+		!plugins.every((entry) => typeof entry === 'string') ||
+		DEFAULT_PLUGIN_ENTRIES.some((entry) => !plugins.includes(entry))
 	)
 }
 

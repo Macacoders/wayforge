@@ -23,6 +23,7 @@ const expected = {
 		},
 		pluginEntries: [
 			'./.agents/plugins/ponytail',
+			'./.agents/plugins/wayforge-commands',
 			'./.agents/plugins/session-tracker',
 			'./.agents/plugins/token-counter',
 			'./.agents/plugins/wayforge-update',
@@ -115,8 +116,8 @@ describe('wayforge-update plugin (#274)', () => {
 		)
 	})
 
-	it('keeps four shipped plugin entries per runtime', () => {
-		expect(pluginEntriesFor('opencode')).toHaveLength(4)
+	it('keeps five opencode and four kilocode shipped plugin entries', () => {
+		expect(pluginEntriesFor('opencode')).toHaveLength(5)
 		expect(pluginEntriesFor('kilocode')).toHaveLength(4)
 	})
 })

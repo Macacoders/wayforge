@@ -15,6 +15,12 @@ describe('parseMajorVersion', () => {
 		expect(parseMajorVersion('v2.2.5')).toBe(2)
 	})
 
+	it('parses command-prefixed output (e.g. `opencode v2.6.1`)', () => {
+		expect(parseMajorVersion('opencode v2.6.1')).toBe(2)
+		expect(parseMajorVersion('opencode v1.19.6')).toBe(1)
+		expect(parseMajorVersion('opencode 2.6.1')).toBe(2)
+	})
+
 	it('trims surrounding whitespace and newlines', () => {
 		expect(parseMajorVersion('  1.19.5\n')).toBe(1)
 	})
@@ -22,7 +28,7 @@ describe('parseMajorVersion', () => {
 	it('returns undefined on garbage, empty, and non-leading versions', () => {
 		expect(parseMajorVersion('not-a-version')).toBeUndefined()
 		expect(parseMajorVersion('')).toBeUndefined()
-		expect(parseMajorVersion('opencode 1.19.5')).toBeUndefined()
+		expect(parseMajorVersion('garbage')).toBeUndefined()
 	})
 })
 

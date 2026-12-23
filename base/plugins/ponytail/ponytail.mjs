@@ -1,9 +1,7 @@
-import { getMode, setMode, isValidMode } from "./ponytail-config.js";
-import { buildInstructions } from "./ponytail-instructions.js";
+import { applyMode, clearMode, getMode } from "./ponytail-config.js";
+import { buildInstructions, HEADING } from "./ponytail-instructions.js";
 
-export async function server(input) {
-  const currentMode = getMode();
-
+export async function server() {
   return {
     config: async () => {
       try {
@@ -15,49 +13,56 @@ export async function server(input) {
       }
     },
 
-    "experimental.chat.system.transform": async ({ system }) => {
+    "experimental.chat.system.transform": async (input, output) => {
       try {
-        if (currentMode === "off") {
-          return { system };
+        const instructions = buildInstructions(getMode(input?.sessionID));
+        if (!instructions) {
+          return;
         }
 
-        const instructions = buildInstructions(currentMode);
-        if (!instructions) {
-          return { system };
+        const system = output?.system;
+        if (!Array.isArray(system)) {
+          return;
         }
 
         if (
-          Array.isArray(system) &&
           system.some(
-            (part) => part.text && part.text.includes("Ponytail Reuse-First Discipline"),
+            (part) =>
+              typeof part === "string" && part.includes(HEADING),
           )
         ) {
-          return { system };
+          return;
         }
 
-        return {
-          system: [
-            ...system,
-            { type: "text", text: instructions },
-          ],
-        };
+        system.push(instructions);
       } catch {
-        return { system };
+        // ignore transform errors
       }
     },
 
-    "command.execute.before": async (input, output) => {
+    "command.execute.before": async (input) => {
       try {
-        const cmd = input.command || "";
-        const match = cmd.match(/^\/ponytail\s+(lite|full|ultra|off)\b/);
-        if (match) {
-          const mode = match[1];
-          if (isValidMode(mode)) {
-            setMode(mode);
-          }
+        // Official V1 hook contract passes the command name and arguments
+        // separately: { command: "ponytail", arguments: "lite", sessionID }.
+        if (input?.command === "ponytail") {
+          applyMode(
+            typeof input?.arguments === "string" ? input.arguments : "",
+            input?.sessionID,
+          );
         }
       } catch {
         // ignore command hook errors
+      }
+    },
+
+    event: async ({ event } = {}) => {
+      try {
+        if (event?.type !== "session.deleted") {
+          return;
+        }
+        clearMode(event?.properties?.sessionID ?? event?.properties?.info?.id);
+      } catch {
+        // ignore event hook errors
       }
     },
   };

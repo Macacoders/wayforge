@@ -1,49 +1,51 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-
 const VALID_MODES = ["off", "lite", "full", "ultra"];
 
-const STATE_DIR = path.join(os.homedir(), ".config", "opencode");
-const STATE_FILE = path.join(STATE_DIR, ".ponytail-active");
+/** In-memory per-session intensity overrides (never persisted). */
+const sessionModes = new Map();
 
 export function isValidMode(mode) {
   return VALID_MODES.includes(mode);
 }
 
-export function getMode() {
-  try {
-    const envMode = process.env.PONYTAIL_DEFAULT_MODE;
-    if (envMode && isValidMode(envMode)) {
-      return envMode;
-    }
-  } catch {
-    // ignore env read errors
+/** Default intensity for sessions without an explicit override. */
+function defaultMode() {
+  const envMode = process.env.PONYTAIL_DEFAULT_MODE;
+  if (envMode && isValidMode(envMode)) {
+    return envMode;
   }
-
-  try {
-    if (fs.existsSync(STATE_FILE)) {
-      const stored = fs.readFileSync(STATE_FILE, "utf8").trim();
-      if (isValidMode(stored)) {
-        return stored;
-      }
-    }
-  } catch {
-    // ignore state file read errors
-  }
-
   return "full";
 }
 
-export function setMode(mode) {
-  if (!isValidMode(mode)) {
+/** Active mode for one session: explicit session override, else the default. */
+export function getMode(sessionID) {
+  const sessionMode = sessionID ? sessionModes.get(sessionID) : undefined;
+  return sessionMode ?? defaultMode();
+}
+
+/** Store a mode for one session; missing session or invalid mode is ignored. */
+export function setMode(mode, sessionID) {
+  if (!sessionID || !isValidMode(mode)) {
     return;
   }
+  sessionModes.set(sessionID, mode);
+}
 
-  try {
-    fs.mkdirSync(STATE_DIR, { recursive: true });
-    fs.writeFileSync(STATE_FILE, mode, "utf8");
-  } catch {
-    // ignore state file write errors
+/** Remove a session's stored override (session.deleted cleanup). */
+export function clearMode(sessionID) {
+  if (sessionID) {
+    sessionModes.delete(sessionID);
+  }
+}
+
+/** Parse a mode from free-form text (first token) and store it for the session. */
+export function applyMode(text, sessionID) {
+  setMode(text.trim().split(/\s+/)[0], sessionID);
+}
+
+/** Parse `/ponytail <args>` from command/prompt text and store it for the session. */
+export function applyCommandMode(text, sessionID) {
+  const match = /^\/ponytail\s+/.exec(text || "");
+  if (match) {
+    applyMode(text.slice(match[0].length), sessionID);
   }
 }

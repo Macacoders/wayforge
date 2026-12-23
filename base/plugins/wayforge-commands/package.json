@@ -1,0 +1,11 @@
+{
+  "name": "wayforge-commands",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./index.v2.js"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2"
+  }
+}

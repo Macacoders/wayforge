@@ -173,12 +173,12 @@ export function parseAgentPermissions(
 			`missing permissions in ${permissionsFile} for agent '${agentName}'`,
 		)
 	}
-
 	const parsed = parsePermissionBlock(blockLines)
 	const task = parsed.task
+	const taskMap = asMap(task)
 	let taskAllowList: string[] | null = null
-	if (task && typeof task === 'object') {
-		taskAllowList = Object.entries(task)
+	if (taskMap) {
+		taskAllowList = Object.entries(taskMap)
 			.filter(([key, value]) => key !== '*' && value === 'allow')
 			.map(([key]) => key)
 	}
@@ -205,13 +205,6 @@ export function renderAgentWithCentralPermissions(
 	try {
 		permissionBlock = renderAgentPermissionBlock(agentName, permissionsFile)
 	} catch {
-		ctx.log(
-			`error: missing permissions in ${permissionsFile} for agent '${agentName}'`,
-		)
-		process.exit(1)
-	}
-
-	if (permissionBlock === '') {
 		ctx.log(
 			`error: missing permissions in ${permissionsFile} for agent '${agentName}'`,
 		)
@@ -266,7 +259,7 @@ export function renderAgentWithCentralPermissions(
 			skippingPermission = false
 		}
 
-		if (trimmed === 'permission:') {
+		if (trimmed === 'permission:' || trimmed === 'permissions:') {
 			skippingPermission = true
 			permissionIndent = indent
 			continue
@@ -277,6 +270,10 @@ export function renderAgentWithCentralPermissions(
 		if (!inserted && trimmed.startsWith('description:')) {
 			inserted = insertPermissionBlock(output, permissionBlock, indent)
 		}
+	}
+
+	while (output.at(-1) === '') {
+		output.pop()
 	}
 
 	writeFile(dstFile, output.join('\n'), ctx)

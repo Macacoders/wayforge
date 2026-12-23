@@ -3,7 +3,11 @@
   "version": "0.1.0",
   "type": "module",
   "main": "ponytail.mjs",
+  "exports": {
+    ".": "./ponytail.v2.mjs"
+  },
   "peerDependencies": {
-    "@opencode-ai/plugin": ">=1.15.0"
+    "@opencode-ai/plugin": ">=1.15.0",
+    "@opencode/plugin": ">=2"
   }
 }
