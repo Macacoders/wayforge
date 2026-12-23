@@ -285,6 +285,17 @@ function makeTrackerContext(events: Array<unknown> = []) {
 }
 
 describe('session-tracker V2 setup with mock context', () => {
+	function readSummary(
+		added: Array<Record<string, unknown>>,
+		sessionID: string,
+	): Promise<{ content: string }> {
+		const execute = added[0]!.execute as (
+			input: unknown,
+			context: { sessionID: string },
+		) => Promise<{ content: string }>
+		return execute({}, { sessionID })
+	}
+
 	it('registers the token_summary tool with JSON schema and codemode off', async () => {
 		const { ctx, added } = makeTrackerContext()
 		const cleanup = await sessionTrackerV2.setup(ctx as never)
@@ -306,12 +317,8 @@ describe('session-tracker V2 setup with mock context', () => {
 		])
 		await sessionTrackerV2.setup(ctx as never)
 		await hooks.context!({ sessionID: 's-agent', agent: 'build' })
-		const execute = added[0]!.execute as (
-			input: unknown,
-			context: { sessionID: string },
-		) => Promise<{ content: string }>
 		await vi.waitFor(async () => {
-			const result = await execute({}, { sessionID: 's-agent' })
+			const result = await readSummary(added, 's-agent')
 			expect(result.content).toContain('build')
 		})
 	})
@@ -324,12 +331,8 @@ describe('session-tracker V2 setup with mock context', () => {
 		await hooks['execute.after']!({ sessionID: 's-tools', tool: 'read' })
 		await hooks['execute.after']!({ sessionID: 's-tools', tool: 'read' })
 		await hooks['execute.after']!({ sessionID: 's-tools', tool: 'bash' })
-		const execute = added[0]!.execute as (
-			input: unknown,
-			context: { sessionID: string },
-		) => Promise<{ content: string }>
 		await vi.waitFor(async () => {
-			const result = await execute({}, { sessionID: 's-tools' })
+			const result = await readSummary(added, 's-tools')
 			expect(result.content).toContain('read')
 			expect(result.content).toContain('bash')
 		})
@@ -346,12 +349,8 @@ describe('session-tracker V2 setup with mock context', () => {
 			sessionID: 's-cmds',
 			prompt: { text: 'plain text' },
 		})
-		const execute = added[0]!.execute as (
-			input: unknown,
-			context: { sessionID: string },
-		) => Promise<{ content: string }>
 		await vi.waitFor(async () => {
-			const result = await execute({}, { sessionID: 's-cmds' })
+			const result = await readSummary(added, 's-cmds')
 			expect(result.content).toContain('compact')
 		})
 	})
@@ -368,11 +367,7 @@ describe('session-tracker V2 setup with mock context', () => {
 	it('token_summary on a fresh session reports no usage', async () => {
 		const { ctx, added } = makeTrackerContext()
 		await sessionTrackerV2.setup(ctx as never)
-		const execute = added[0]!.execute as (
-			input: unknown,
-			context: { sessionID: string },
-		) => Promise<{ content: string }>
-		const result = await execute({}, { sessionID: 's-fresh' })
+		const result = await readSummary(added, 's-fresh')
 		expect(result.content).toContain(
 			'No token usage recorded for this session.',
 		)
@@ -395,12 +390,8 @@ describe('session-tracker V2 setup with mock context', () => {
 			},
 		])
 		await sessionTrackerV2.setup(ctx as never)
-		const execute = added[0]!.execute as (
-			input: unknown,
-			context: { sessionID: string },
-		) => Promise<{ content: string }>
 		await vi.waitFor(async () => {
-			const result = await execute({}, { sessionID: 's-accum' })
+			const result = await readSummary(added, 's-accum')
 			expect(result.content).toContain('unknown')
 			expect(result.content).toContain('21')
 			expect(result.content).toContain('4 (3 read / 1 write)')
@@ -414,12 +405,8 @@ describe('session-tracker V2 setup with mock context', () => {
 			{ type: 'message.updated', data: { sessionID: 's-nope' } },
 		])
 		await sessionTrackerV2.setup(ctx as never)
-		const execute = added[0]!.execute as (
-			input: unknown,
-			context: { sessionID: string },
-		) => Promise<{ content: string }>
 		await vi.waitFor(async () => {
-			const result = await execute({}, { sessionID: 's-nope' })
+			const result = await readSummary(added, 's-nope')
 			expect(result.content).toContain(
 				'No token usage recorded for this session.',
 			)

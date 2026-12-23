@@ -81,6 +81,42 @@ function seedRetiredCommandsPointer(repo: string): void {
 	)
 }
 
+function readConfig(
+	repo: string,
+	file = 'opencode.jsonc',
+): Record<string, unknown> {
+	return parseGeneratedConfig(
+		fs.readFileSync(path.join(repo, file), 'utf8'),
+	) as Record<string, unknown>
+}
+
+function expectOpenCodeV2Config(repo: string): Record<string, unknown> {
+	const config = readConfig(repo)
+	expectValidOpenCodeV2Config(config)
+	expect(config.agents).toBeDefined()
+	expect(config.providers).toBeDefined()
+	expect(config.plugins).toEqual([
+		'./.agents/plugins/ponytail',
+		'./.agents/plugins/wayforge-commands',
+	])
+	expect(config.permissions).toBeDefined()
+	expect(config.skills).toEqual(['./.agents/skills'])
+	expect(config.agent).toBeUndefined()
+	expect(config.provider).toBeUndefined()
+	expect(config.plugin).toBeUndefined()
+	expect(config.permission).toBeUndefined()
+	return config
+}
+
+function expectPermissionOnlyFrontmatter(
+	agentContents: Record<string, string>,
+): void {
+	for (const content of Object.values(agentContents)) {
+		expect(content).toContain('permission:')
+		expect(content).not.toMatch(/^permissions:/m)
+	}
+}
+
 describe('install v2 runtime integration', () => {
 	let tmpDir: string
 	let repo: string
@@ -104,32 +140,12 @@ describe('install v2 runtime integration', () => {
 	it('performs a fresh opencode V2 install with native config keys', async () => {
 		await doInstall(installOptions(repo, 'opencode'))
 
-		const content = fs.readFileSync(
-			path.join(repo, 'opencode.jsonc'),
-			'utf8',
-		)
-		const config = parseGeneratedConfig(content) as Record<string, unknown>
-		expectValidOpenCodeV2Config(config)
-		expect(config.agents).toBeDefined()
-		expect(config.providers).toBeDefined()
-		expect(config.plugins).toEqual([
-			'./.agents/plugins/ponytail',
-			'./.agents/plugins/wayforge-commands',
-		])
-		expect(config.permissions).toBeDefined()
-		expect(config.skills).toEqual(['./.agents/skills'])
-		expect(config.agent).toBeUndefined()
-		expect(config.provider).toBeUndefined()
-		expect(config.plugin).toBeUndefined()
-		expect(config.permission).toBeUndefined()
+		const config = expectOpenCodeV2Config(repo)
 		expect((config.agents as Record<string, unknown>).planner).toBeDefined()
 
 		const agentContents = readAgentContents(repo)
 		expect(Object.keys(agentContents).length).toBeGreaterThan(0)
-		for (const content of Object.values(agentContents)) {
-			expect(content).toContain('permission:')
-			expect(content).not.toMatch(/^permissions:/m)
-		}
+		expectPermissionOnlyFrontmatter(agentContents)
 		expect(agentContents['code.md']).not.toContain('temperature:')
 
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
@@ -195,22 +211,7 @@ describe('install v2 runtime integration', () => {
 
 		await doInstall(installOptions(repo, 'opencode'))
 
-		const content = fs.readFileSync(
-			path.join(repo, 'opencode.jsonc'),
-			'utf8',
-		)
-		const config = parseGeneratedConfig(content) as Record<string, unknown>
-		expectValidOpenCodeV2Config(config)
-		expect(config.agents).toBeDefined()
-		expect(config.providers).toBeDefined()
-		expect(config.plugins).toEqual([
-			'./.agents/plugins/ponytail',
-			'./.agents/plugins/wayforge-commands',
-		])
-		expect(config.agent).toBeUndefined()
-		expect(config.provider).toBeUndefined()
-		expect(config.plugin).toBeUndefined()
-		expect(config.permission).toBeUndefined()
+		expectOpenCodeV2Config(repo)
 	})
 
 	it('migrates a legacy install into the V2 layout', async () => {
@@ -224,18 +225,7 @@ describe('install v2 runtime integration', () => {
 
 		await doInstall(installOptions(repo, 'opencode'))
 
-		const content = fs.readFileSync(
-			path.join(repo, 'opencode.jsonc'),
-			'utf8',
-		)
-		const config = parseGeneratedConfig(content) as Record<string, unknown>
-		expectValidOpenCodeV2Config(config)
-		expect(config.agents).toBeDefined()
-		expect(config.providers).toBeDefined()
-		expect(config.plugins).toEqual([
-			'./.agents/plugins/ponytail',
-			'./.agents/plugins/wayforge-commands',
-		])
+		expectOpenCodeV2Config(repo)
 
 		expect(fs.pathExistsSync(path.join(repo, '.agents', 'agents'))).toBe(
 			true,
@@ -257,35 +247,27 @@ describe('install v2 runtime integration', () => {
 		).toBe(false)
 	})
 
-	it('rejects a 1.x opencode runtime for a real install', async () => {
-		vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '1.19.6')
+	for (const [label, dryRun] of [
+		['real', false],
+		['dry-run', true],
+	] as const) {
+		it(`rejects a 1.x opencode runtime for a ${label} install`, async () => {
+			vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '1.19.6')
 
-		await expect(
-			doInstall(installOptions(repo, 'opencode')),
-		).rejects.toThrow('process.exit:1')
+			await expect(
+				doInstall(installOptions(repo, 'opencode', { dryRun })),
+			).rejects.toThrow('process.exit:1')
 
-		expect(fs.pathExistsSync(path.join(repo, '.wayforge-managed'))).toBe(
-			false,
-		)
-		expect(fs.pathExistsSync(path.join(repo, '.agents'))).toBe(false)
-		expect(fs.pathExistsSync(path.join(repo, '.opencode'))).toBe(false)
-		expect(fs.pathExistsSync(path.join(repo, 'opencode.jsonc'))).toBe(false)
-	})
-
-	it('rejects a 1.x opencode runtime for a dry-run install', async () => {
-		vi.stubEnv('WAYFORGE_OPENCODE_VERSION', '1.19.6')
-
-		await expect(
-			doInstall(installOptions(repo, 'opencode', { dryRun: true })),
-		).rejects.toThrow('process.exit:1')
-
-		expect(fs.pathExistsSync(path.join(repo, '.wayforge-managed'))).toBe(
-			false,
-		)
-		expect(fs.pathExistsSync(path.join(repo, '.agents'))).toBe(false)
-		expect(fs.pathExistsSync(path.join(repo, '.opencode'))).toBe(false)
-		expect(fs.pathExistsSync(path.join(repo, 'opencode.jsonc'))).toBe(false)
-	})
+			expect(
+				fs.pathExistsSync(path.join(repo, '.wayforge-managed')),
+			).toBe(false)
+			expect(fs.pathExistsSync(path.join(repo, '.agents'))).toBe(false)
+			expect(fs.pathExistsSync(path.join(repo, '.opencode'))).toBe(false)
+			expect(fs.pathExistsSync(path.join(repo, 'opencode.jsonc'))).toBe(
+				false,
+			)
+		})
+	}
 
 	it('installs the kilocode runtime with a V1 snapshot config', async () => {
 		await doInstall(installOptions(repo, 'kilocode'))
@@ -301,12 +283,8 @@ describe('install v2 runtime integration', () => {
 
 		expectPointer(repo, '.kilo/agents', '.agents/agents')
 		expectPointer(repo, '.kilo/commands', '.agents/commands')
+		expectPermissionOnlyFrontmatter(readAgentContents(repo))
 
-		const agentContents = readAgentContents(repo)
-		for (const content of Object.values(agentContents)) {
-			expect(content).toContain('permission:')
-			expect(content).not.toMatch(/^permissions:/m)
-		}
 		expect(
 			fs.pathExistsSync(
 				path.join(
@@ -335,20 +313,9 @@ describe('install v2 runtime integration', () => {
 		await doInstall(installOptions(repo, 'opencode'))
 		await doInstall(installOptions(repo, 'kilocode'))
 
-		const opencodeConfig = parseGeneratedConfig(
-			fs.readFileSync(path.join(repo, 'opencode.jsonc'), 'utf8'),
-		) as Record<string, unknown>
-		expectValidOpenCodeV2Config(opencodeConfig)
-		expect(opencodeConfig.agents).toBeDefined()
-		expect(opencodeConfig.providers).toBeDefined()
-		expect(opencodeConfig.plugins).toEqual([
-			'./.agents/plugins/ponytail',
-			'./.agents/plugins/wayforge-commands',
-		])
+		expectOpenCodeV2Config(repo)
 
-		const kiloConfig = parseGeneratedConfig(
-			fs.readFileSync(path.join(repo, 'kilo.jsonc'), 'utf8'),
-		) as Record<string, unknown>
+		const kiloConfig = readConfig(repo, 'kilo.jsonc')
 		expect(kiloConfig.$schema).toBe('https://app.kilo.ai/config.json')
 		expect(kiloConfig.plugin).toEqual([
 			'./.agents/plugins/ponytail/ponytail.mjs',
@@ -358,11 +325,7 @@ describe('install v2 runtime integration', () => {
 		expect(kiloConfig.plugins).toBeUndefined()
 		expect(kiloConfig.agents).toBeUndefined()
 
-		const agentContents = readAgentContents(repo)
-		for (const content of Object.values(agentContents)) {
-			expect(content).toContain('permission:')
-			expect(content).not.toMatch(/^permissions:/m)
-		}
+		expectPermissionOnlyFrontmatter(readAgentContents(repo))
 		expectPointer(repo, '.opencode/agents', '.agents/agents')
 		expect(
 			fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
@@ -397,13 +360,7 @@ describe('install v2 runtime integration', () => {
 			expect(
 				fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
 			).toBe(false)
-			const config = parseGeneratedConfig(
-				fs.readFileSync(path.join(repo, 'opencode.jsonc'), 'utf8'),
-			) as Record<string, unknown>
-			expect(config.plugins).toEqual([
-				'./.agents/plugins/ponytail',
-				'./.agents/plugins/wayforge-commands',
-			])
+			expectOpenCodeV2Config(repo)
 		},
 	)
 

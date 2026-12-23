@@ -335,7 +335,7 @@ export function createNotifier(options = {}) {
   }
 
   async function runNotify() {
-    const status = await runCheck();
+    const status = await check();
     if (!status.checked) {
       return EMPTY_NOTIFY_RESULT;
     }
