@@ -321,16 +321,18 @@ export function createNotifier(options = {}) {
 
   /**
    * Record `notifiedVersion` in memory/cache so the version is not toasted
-   * again. No-op false when no cache exists or the version is invalid.
+   * again. No-op false when no cache exists or the version is not semver.
    */
   async function ack(version) {
-    if (typeof version !== "string" || version === "") return false;
+    if (typeof version !== "string") return false;
+    const normalized = version.trim();
+    if (!parseSemver(normalized)) return false;
     const resolvedCachePath = resolveCachePath(env);
     if (!memoryCache) {
       memoryCache = await readCache(resolvedCachePath);
       if (!memoryCache) return false;
     }
-    memoryCache = { ...memoryCache, notifiedVersion: version };
+    memoryCache = { ...memoryCache, notifiedVersion: normalized };
     return writeCache(resolvedCachePath, memoryCache);
   }
 

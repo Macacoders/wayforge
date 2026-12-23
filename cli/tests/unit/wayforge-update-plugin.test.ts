@@ -633,6 +633,26 @@ describe('createNotifier', () => {
 		expect(fixture.fetchMock).toHaveBeenCalledTimes(1)
 	})
 
+	it('ack rejects non-semver versions and trims accepted ones', async () => {
+		const fixture = await enabledFixture()
+		await fixture.notifier.check()
+		for (const invalid of [
+			'',
+			'not-a-version',
+			'1.2',
+			'v1.2.3.4',
+			'1.2.3-beta',
+		]) {
+			expect(await fixture.notifier.ack(invalid)).toBe(false)
+		}
+		expect((await readCacheFile(fixture.cachePath)).notifiedVersion).toBeNull()
+
+		expect(await fixture.notifier.ack('  v1.0.3  ')).toBe(true)
+		expect((await readCacheFile(fixture.cachePath)).notifiedVersion).toBe(
+			'v1.0.3',
+		)
+	})
+
 	it('check respects the disabled gate and ack is a no-op without a cache', async () => {
 		const disabled = await enabledFixture({
 			env: { WAYFORGE_UPDATE_CHECK: '0' },
@@ -929,6 +949,11 @@ describe('entrypoints', () => {
 			})
 			let cache = await readCacheFile(cachePath)
 			expect(cache.notifiedVersion).toBeNull()
+
+			await expect(
+				handlers.ack!({ version: 'not-a-version' }),
+			).resolves.toEqual({ ok: false })
+			expect((await readCacheFile(cachePath)).notifiedVersion).toBeNull()
 
 			await expect(
 				handlers.ack!({ version: 'v1.0.3' }),
