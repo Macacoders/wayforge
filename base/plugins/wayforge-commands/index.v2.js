@@ -77,27 +77,21 @@ export function parseModelRef(value) {
   const match = /^([^/#]+)\/([^#]+?)(?:#([^#]+))?$/.exec(value.trim());
   if (!match) return null;
   const [, providerID, id, variant] = match;
-  return toModelRef(providerID, id, variant);
+  return modelRef(providerID, id, variant);
 }
 
-/**
- * Build a Model.Ref from validated parts; null unless both `providerID` and
- * `id` are non-empty strings. `variant` is included only when a non-empty
- * string.
- */
-function toModelRef(providerID, id, variant) {
-  if (typeof providerID !== "string" || !providerID) return null;
-  if (typeof id !== "string" || !id) return null;
-  return typeof variant === "string" && variant
-    ? { providerID, id, variant }
-    : { providerID, id };
+/** Build a Model.Ref, including `variant` only when non-empty. */
+function modelRef(providerID, id, variant) {
+  return variant ? { providerID, id, variant } : { providerID, id };
 }
 
 /** Normalize an agent's configured model to Model.Ref. */
 function normalizeAgentModel(model) {
   if (!model || typeof model !== "object") return null;
   const { providerID, id, variant } = model;
-  return toModelRef(providerID, id, variant);
+  if (typeof providerID !== "string" || !providerID) return null;
+  if (typeof id !== "string" || !id) return null;
+  return modelRef(providerID, id, typeof variant === "string" ? variant : "");
 }
 
 /**

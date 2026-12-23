@@ -46,7 +46,7 @@ export default Plugin.define({
       try {
         const status = await rpc.check({}, callOptions);
         const latest = status?.latestVersion;
-        if (!status?.updateAvailable || !latest || !status?.installedVersion) {
+        if (!status?.updateAvailable || !latest) {
           return;
         }
         if (

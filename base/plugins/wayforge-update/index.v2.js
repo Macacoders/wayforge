@@ -18,17 +18,12 @@ export default Plugin.define({
         rpcRegistration = await ctx.rpc.register(UpdateRpc, {
           async check() {
             const status = await notifier.check();
-            const available = Boolean(
-              status.updateAvailable &&
-                status.latestVersion &&
-                status.installedVersion,
-            );
             return {
-              updateAvailable: available,
+              updateAvailable: status.updateAvailable,
               latestVersion: status.latestVersion ?? "",
               installedVersion: status.installedVersion ?? "",
               notifiedVersion: status.notifiedVersion ?? "",
-              message: available
+              message: status.updateAvailable
                 ? buildToastMessage(
                     status.latestVersion,
                     status.installedVersion,

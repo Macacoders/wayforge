@@ -88,11 +88,10 @@ export function createSessionTracker() {
     return cost;
   }
 
-  function sortByCountDescThenName(map) {
-    return [...map.entries()].sort((a, b) => {
-      if (b[1] !== a[1]) return b[1] - a[1];
-      return a[0].localeCompare(b[0]);
-    });
+  function sortDescThenName(entries, sortValue) {
+    return [...entries].sort(
+      (a, b) => sortValue(b) - sortValue(a) || a[0].localeCompare(b[0]),
+    );
   }
 
   function formatCurrency(value) {
@@ -111,34 +110,36 @@ export function createSessionTracker() {
     const cost = sessionCost(session);
 
     // Sort agents by token total descending, then by name.
-    const agentRows = [...session.agents.entries()]
-      .map(([name, record]) => ({
+    const agentRows = sortDescThenName(
+      [...session.agents.entries()].map(([name, record]) => [
         name,
         record,
-        tokens: agentTotal(record),
-      }))
-      .sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name))
-      .map(({ name, record, tokens }) => {
-        const pct = total > 0 ? ((tokens / total) * 100).toFixed(1) : "0.0";
-        const cache = record.cacheRead + record.cacheWrite;
-        return [
-          name,
-          record.input.toLocaleString(),
-          record.output.toLocaleString(),
-          record.reasoning.toLocaleString(),
-          `${cache.toLocaleString()} (${record.cacheRead.toLocaleString()} read / ${record.cacheWrite.toLocaleString()} write)`,
-          tokens.toLocaleString(),
-          `${pct}%`,
-        ];
-      });
+        agentTotal(record),
+      ]),
+      ([, , tokens]) => tokens,
+    ).map(([name, record, tokens]) => {
+      const pct = total > 0 ? ((tokens / total) * 100).toFixed(1) : "0.0";
+      const cache = record.cacheRead + record.cacheWrite;
+      return [
+        name,
+        record.input.toLocaleString(),
+        record.output.toLocaleString(),
+        record.reasoning.toLocaleString(),
+        `${cache.toLocaleString()} (${record.cacheRead.toLocaleString()} read / ${record.cacheWrite.toLocaleString()} write)`,
+        tokens.toLocaleString(),
+        `${pct}%`,
+      ];
+    });
 
-    const toolRows = sortByCountDescThenName(session.tools).map(
-      ([name, count]) => [name, count.toLocaleString()],
-    );
+    const toolRows = sortDescThenName(
+      session.tools.entries(),
+      ([, count]) => count,
+    ).map(([name, count]) => [name, count.toLocaleString()]);
 
-    const commandRows = sortByCountDescThenName(session.commands).map(
-      ([name, count]) => [name, count.toLocaleString()],
-    );
+    const commandRows = sortDescThenName(
+      session.commands.entries(),
+      ([, count]) => count,
+    ).map(([name, count]) => [name, count.toLocaleString()]);
 
     const parts = [
       "## Session Token Summary",

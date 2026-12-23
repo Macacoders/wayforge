@@ -143,16 +143,6 @@ describe('V1 ponytail plugin', () => {
 		)
 		expect(getMode(sessionID)).toBe('full')
 	})
-
-	it('command hook still accepts raw /ponytail <mode> text as fallback', async () => {
-		const plugin = await ponytailServer({} as never)
-		const sessionID = 'v1-raw'
-		await plugin['command.execute.before']!(
-			{ command: '/ponytail lite', sessionID } as never,
-			{} as never,
-		)
-		expect(getMode(sessionID)).toBe('lite')
-	})
 })
 
 describe('V1 token-counter plugin', () => {

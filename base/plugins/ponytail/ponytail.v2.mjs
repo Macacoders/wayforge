@@ -67,8 +67,7 @@ export default Plugin.define({
           }
 
           // Raw fallback: a leading /ponytail <mode> in the prompt text.
-          const text = event?.prompt?.text || event?.text || "";
-          applyCommandMode(text, event?.sessionID);
+          applyCommandMode(event?.prompt?.text, event?.sessionID);
         }),
       );
     } catch {

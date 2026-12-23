@@ -1,8 +1,4 @@
-import {
-  applyCommandMode,
-  applyMode,
-  getMode,
-} from "./ponytail-config.js";
+import { applyMode, getMode } from "./ponytail-config.js";
 import { buildInstructions, HEADING } from "./ponytail-instructions.js";
 
 export async function server() {
@@ -53,14 +49,6 @@ export async function server() {
             typeof input?.arguments === "string" ? input.arguments : "",
             input?.sessionID,
           );
-          return;
-        }
-        // Raw-text fork/fallback: some hosts pass the full command text.
-        if (
-          typeof input?.command === "string" &&
-          input.command.startsWith("/ponytail ")
-        ) {
-          applyCommandMode(input.command, input.sessionID);
         }
       } catch {
         // ignore command hook errors
