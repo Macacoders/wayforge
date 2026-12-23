@@ -29,7 +29,7 @@ metadata:
 6. One line → one line
 7. Only then: minimum code that works
 
-Modes persist via `~/.config/opencode/.ponytail-active`. Default is `full`.
+Modes are scoped to the current session in memory. Default is `full`.
 
 ## Convention
 
@@ -38,6 +38,6 @@ Use `ponytail:` comments when deferring a simpler solution. Harvest them later w
 ## Configuration
 
 - Default mode: `full`
-- Override via `PONYTAIL_DEFAULT_MODE` environment variable
-- Modes persist across sessions via `~/.config/opencode/.ponytail-active`
+- Override via `PONYTAIL_DEFAULT_MODE` environment variable (default for sessions without an explicit `/ponytail` mode)
+- Mode switches apply to the current session only; they do not persist across sessions or projects
 - Plugin injects ladder rules into system prompt at configured intensity

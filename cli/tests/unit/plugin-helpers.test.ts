@@ -1,6 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mkdir, writeFile } from 'node:fs/promises'
-import fs, { existsSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -19,9 +18,7 @@ import {
 	setMode,
 } from '../../../base/plugins/ponytail/ponytail-config.js'
 import {
-	createPonytailHome,
 	createTempDirTracker,
-	destroyPonytailHome,
 	makeEventSource,
 } from '../helpers/plugin.js'
 
@@ -260,82 +257,68 @@ describe('subscribe-events', () => {
 })
 
 describe('ponytail-config', () => {
-	let tempHome = ''
-
-	beforeEach(async () => {
-		tempHome = await createPonytailHome()
+	afterEach(() => {
+		vi.unstubAllEnvs()
 	})
 
-	afterEach(async () => {
-		await destroyPonytailHome(tempHome)
-	})
-
-	function stateFile() {
-		return path.join(tempHome, '.config', 'opencode', '.ponytail-active')
-	}
-
-	it('env wins over the state file', async () => {
-		writeFileSync(stateFile(), 'lite')
+	it('uses PONYTAIL_DEFAULT_MODE when the session has no override', () => {
 		vi.stubEnv('PONYTAIL_DEFAULT_MODE', 'ultra')
-		expect(getMode()).toBe('ultra')
+		expect(getMode('cfg-env')).toBe('ultra')
 	})
 
-	it('invalid env falls through to a valid state file', async () => {
-		writeFileSync(stateFile(), 'lite')
+	it('ignores an invalid PONYTAIL_DEFAULT_MODE and falls back to full', () => {
 		vi.stubEnv('PONYTAIL_DEFAULT_MODE', 'bogus')
-		expect(getMode()).toBe('lite')
+		expect(getMode('cfg-invalid-env')).toBe('full')
 	})
 
-	it('invalid state file falls back to full', async () => {
-		writeFileSync(stateFile(), 'bogus')
-		expect(getMode()).toBe('full')
+	it('defaults to full when nothing is set', () => {
+		expect(getMode('cfg-default')).toBe('full')
 	})
 
-	it('defaults to full when nothing is set', async () => {
-		expect(getMode()).toBe('full')
+	it('session mode overrides the env default', () => {
+		vi.stubEnv('PONYTAIL_DEFAULT_MODE', 'ultra')
+		setMode('lite', 'cfg-override')
+		expect(getMode('cfg-override')).toBe('lite')
 	})
 
-	it('setMode writes the state file for a valid mode', async () => {
-		setMode('lite')
-		expect(existsSync(stateFile())).toBe(true)
-		expect(readFileSync(stateFile(), 'utf8')).toBe('lite')
+	it('setMode stores a valid mode for one session only', () => {
+		setMode('lite', 'cfg-session')
+		expect(getMode('cfg-session')).toBe('lite')
+		expect(getMode('cfg-other')).toBe('full')
 	})
 
-	it('setMode ignores invalid modes and does not overwrite existing state', async () => {
-		setMode('lite')
-		setMode('bogus')
-		expect(readFileSync(stateFile(), 'utf8')).toBe('lite')
+	it('setMode ignores invalid modes and missing session ids', () => {
+		setMode('lite', 'cfg-invalid-mode')
+		setMode('bogus', 'cfg-invalid-mode')
+		setMode('ultra')
+		expect(getMode('cfg-invalid-mode')).toBe('lite')
+		expect(getMode('cfg-no-session')).toBe('full')
 	})
 
-	it('applyMode persists the first valid token', async () => {
-		applyMode(' lite extra')
-		expect(readFileSync(stateFile(), 'utf8')).toBe('lite')
+	it('applyMode stores the first valid token for the session', () => {
+		applyMode(' lite extra', 'cfg-apply')
+		expect(getMode('cfg-apply')).toBe('lite')
 	})
 
-	it('applyMode ignores an invalid first token', async () => {
-		applyMode(' bogus extra')
-		expect(existsSync(stateFile())).toBe(false)
+	it('applyMode ignores an invalid first token', () => {
+		applyMode(' bogus extra', 'cfg-apply-bad')
+		expect(getMode('cfg-apply-bad')).toBe('full')
 	})
 
-	it('applyCommandMode persists the mode from /ponytail args', async () => {
-		applyCommandMode('/ponytail ultra please')
-		expect(readFileSync(stateFile(), 'utf8')).toBe('ultra')
+	it('applyCommandMode stores the mode from /ponytail args', () => {
+		applyCommandMode('/ponytail ultra please', 'cfg-cmd')
+		expect(getMode('cfg-cmd')).toBe('ultra')
 	})
 
-	it('applyCommandMode handles tab-separated args', async () => {
-		applyCommandMode('/ponytail\tlite')
-		expect(readFileSync(stateFile(), 'utf8')).toBe('lite')
+	it('applyCommandMode handles tab-separated args', () => {
+		applyCommandMode('/ponytail\tlite', 'cfg-tab')
+		expect(getMode('cfg-tab')).toBe('lite')
 	})
 
-	it('applyCommandMode ignores non-ponytail or bare /ponytail text', async () => {
-		applyCommandMode('/ponytailx full')
-		applyCommandMode('/ponytail')
-		applyCommandMode('just ordinary text')
-		expect(existsSync(stateFile())).toBe(false)
+	it('applyCommandMode ignores non-ponytail or bare /ponytail text', () => {
+		applyCommandMode('/ponytailx full', 'cfg-nope')
+		applyCommandMode('/ponytail', 'cfg-nope')
+		applyCommandMode('just ordinary text', 'cfg-nope')
+		expect(getMode('cfg-nope')).toBe('full')
 	})
 })
-
-function writeFileSync(file: string, content: string) {
-	fs.mkdirSync(path.dirname(file), { recursive: true })
-	fs.writeFileSync(file, content, 'utf8')
-}

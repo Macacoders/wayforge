@@ -28,22 +28,17 @@ import { server as ponytailServer } from '../../../base/plugins/ponytail/ponytai
 import { server as sessionTrackerServer } from '../../../base/plugins/session-tracker/index.js'
 import { server as tokenCounterServer } from '../../../base/plugins/token-counter/index.js'
 import { getMode } from '../../../base/plugins/ponytail/ponytail-config.js'
-import {
-	createPonytailHome,
-	createTempDirTracker,
-	destroyPonytailHome,
-} from '../helpers/plugin.js'
+import { createTempDirTracker } from '../helpers/plugin.js'
 
-let tempHome = ''
 const tempDirs = createTempDirTracker()
 const makeTempDir = tempDirs.make
 
-beforeEach(async () => {
-	tempHome = await createPonytailHome()
+beforeEach(() => {
+	vi.stubEnv('PONYTAIL_DEFAULT_MODE', '')
 })
 
 afterEach(async () => {
-	await destroyPonytailHome(tempHome)
+	vi.unstubAllEnvs()
 	await tempDirs.cleanup()
 })
 
@@ -58,48 +53,77 @@ describe('V1 ponytail plugin', () => {
 	it('system transform appends instructions once and skips when heading present', async () => {
 		const plugin = await ponytailServer({} as never)
 		const transform = plugin['experimental.chat.system.transform']!
-		const system = [{ type: 'text', text: 'base prompt' }]
+		const system = ['base prompt']
 
-		const first = await transform({ system } as never)
-		expect(first.system).toHaveLength(2)
-		expect((first.system[1] as { text: string }).text).toContain(
-			'Ponytail Reuse-First Discipline',
+		await transform(
+			{ sessionID: 'v1-transform' } as never,
+			{ system } as never,
 		)
+		expect(system).toHaveLength(2)
+		expect(system[1]).toContain('Ponytail Reuse-First Discipline')
 
-		const second = await transform({ system: first.system } as never)
-		expect(second.system).toHaveLength(2)
+		await transform(
+			{ sessionID: 'v1-transform' } as never,
+			{ system } as never,
+		)
+		expect(system).toHaveLength(2)
 	})
 
 	it('system transform returns the system unchanged in off mode', async () => {
 		vi.stubEnv('PONYTAIL_DEFAULT_MODE', 'off')
 		const plugin = await ponytailServer({} as never)
 		const transform = plugin['experimental.chat.system.transform']!
-		const system = [{ type: 'text', text: 'base prompt' }]
-		const result = await transform({ system } as never)
-		expect(result.system).toBe(system)
+		const system = ['base prompt']
+		await transform({ sessionID: 'v1-off' } as never, { system } as never)
+		expect(system).toEqual(['base prompt'])
 	})
 
-	it('command hook persists a valid /ponytail mode', async () => {
+	it('system transform keeps mode overrides per session', async () => {
 		const plugin = await ponytailServer({} as never)
 		await plugin['command.execute.before']!(
-			{ command: '/ponytail lite' } as never,
+			{ command: '/ponytail lite', sessionID: 'v1-lite' } as never,
 			{} as never,
 		)
-		expect(getMode()).toBe('lite')
+		const transform = plugin['experimental.chat.system.transform']!
+
+		const liteSystem = ['base prompt']
+		await transform(
+			{ sessionID: 'v1-lite' } as never,
+			{ system: liteSystem } as never,
+		)
+		expect(liteSystem[1]).toContain('Prefer reuse over new code.')
+
+		const fullSystem = ['base prompt']
+		await transform(
+			{ sessionID: 'v1-full' } as never,
+			{ system: fullSystem } as never,
+		)
+		expect(fullSystem[1]).toContain('Ponytail Reuse-First Discipline')
+	})
+
+	it('command hook stores a valid /ponytail mode for that session only', async () => {
+		const plugin = await ponytailServer({} as never)
+		await plugin['command.execute.before']!(
+			{ command: '/ponytail lite', sessionID: 'v1-cmd' } as never,
+			{} as never,
+		)
+		expect(getMode('v1-cmd')).toBe('lite')
+		expect(getMode('v1-other')).toBe('full')
 	})
 
 	it('command hook ignores invalid modes and unrelated commands', async () => {
 		const plugin = await ponytailServer({} as never)
+		const sessionID = 'v1-invalid'
 		await plugin['command.execute.before']!(
-			{ command: '/ponytail bogus' } as never,
+			{ command: '/ponytail bogus', sessionID } as never,
 			{} as never,
 		)
-		expect(getMode()).toBe('full')
+		expect(getMode(sessionID)).toBe('full')
 		await plugin['command.execute.before']!(
-			{ command: '/other thing' } as never,
+			{ command: '/other thing', sessionID } as never,
 			{} as never,
 		)
-		expect(getMode()).toBe('full')
+		expect(getMode(sessionID)).toBe('full')
 	})
 })
 

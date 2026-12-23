@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { vi } from 'vitest'
 
 /** Track temp dirs created by one test file and remove them in `cleanup`. */
 export function createTempDirTracker(): {
@@ -38,19 +37,4 @@ export function makeEventSource(events: Array<unknown> = []) {
 		},
 	}
 	return { event, subscriptions }
-}
-
-/** Point the ponytail state file at a temp home and clear its env override. */
-export async function createPonytailHome(): Promise<string> {
-	const home = await mkdtemp(path.join(os.tmpdir(), 'wayforge-ponytail-'))
-	vi.spyOn(os, 'homedir').mockReturnValue(home)
-	vi.stubEnv('PONYTAIL_DEFAULT_MODE', '')
-	return home
-}
-
-/** Restore homedir/env stubs and remove the temp home. */
-export async function destroyPonytailHome(home: string): Promise<void> {
-	vi.mocked(os.homedir).mockRestore()
-	vi.unstubAllEnvs()
-	await rm(home, { recursive: true, force: true })
 }

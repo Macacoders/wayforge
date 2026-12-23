@@ -18,8 +18,10 @@ function safeHook(fn) {
 // - "prompt" event exposes the prompt text at `event.prompt.text` and, for
 //   commands registered by the wayforge-commands plugin, prompt-admission
 //   metadata at `event.metadata.wayforge.{command,arguments}`.
-// Mode selection prefers the metadata contract (wayforge-commands V2) and
-// falls back to a raw leading `/ponytail <mode>` in the prompt text.
+// Both events carry the session identifier; mode overrides are scoped to that
+// session in memory and never persisted. Mode selection prefers the metadata
+// contract (wayforge-commands V2) and falls back to a raw leading
+// `/ponytail <mode>` in the prompt text.
 export default Plugin.define({
   id: "wayforge.ponytail",
   async setup(ctx) {
@@ -32,7 +34,7 @@ export default Plugin.define({
       await session.hook(
         "context",
         safeHook(async (event) => {
-          const mode = getMode();
+          const mode = getMode(event?.sessionID);
           const instructions = buildInstructions(mode);
           if (!instructions) return;
 
@@ -59,13 +61,14 @@ export default Plugin.define({
               typeof wayforge.arguments === "string"
                 ? wayforge.arguments
                 : "",
+              event?.sessionID,
             );
             return;
           }
 
           // Raw fallback: a leading /ponytail <mode> in the prompt text.
           const text = event?.prompt?.text || event?.text || "";
-          applyCommandMode(text);
+          applyCommandMode(text, event?.sessionID);
         }),
       );
     } catch {

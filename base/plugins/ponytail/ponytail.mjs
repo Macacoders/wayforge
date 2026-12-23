@@ -1,9 +1,7 @@
 import { applyCommandMode, getMode } from "./ponytail-config.js";
 import { buildInstructions, HEADING } from "./ponytail-instructions.js";
 
-export async function server(input) {
-  const currentMode = getMode();
-
+export async function server() {
   return {
     config: async () => {
       try {
@@ -15,36 +13,36 @@ export async function server(input) {
       }
     },
 
-    "experimental.chat.system.transform": async ({ system }) => {
+    "experimental.chat.system.transform": async (input, output) => {
       try {
-        const instructions = buildInstructions(currentMode);
+        const instructions = buildInstructions(getMode(input?.sessionID));
         if (!instructions) {
-          return { system };
+          return;
+        }
+
+        const system = output?.system;
+        if (!Array.isArray(system)) {
+          return;
         }
 
         if (
-          Array.isArray(system) &&
           system.some(
-            (part) => part.text && part.text.includes(HEADING),
+            (part) =>
+              typeof part === "string" && part.includes(HEADING),
           )
         ) {
-          return { system };
+          return;
         }
 
-        return {
-          system: [
-            ...system,
-            { type: "text", text: instructions },
-          ],
-        };
+        system.push(instructions);
       } catch {
-        return { system };
+        // ignore transform errors
       }
     },
 
-    "command.execute.before": async (input, output) => {
+    "command.execute.before": async (input) => {
       try {
-        applyCommandMode(input.command);
+        applyCommandMode(input?.command, input?.sessionID);
       } catch {
         // ignore command hook errors
       }

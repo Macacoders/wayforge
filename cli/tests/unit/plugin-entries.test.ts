@@ -1,12 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import fs, { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { pluginEntriesFor } from '../../src/lib/layout.js'
 import {
-	createPonytailHome,
-	destroyPonytailHome,
 	makeEventSource,
 	createTempDirTracker,
 } from '../helpers/plugin.js'
@@ -15,6 +13,7 @@ const tempDirs = createTempDirTracker()
 const makeTempDir = tempDirs.make
 
 afterEach(async () => {
+	vi.unstubAllEnvs()
 	await tempDirs.cleanup()
 })
 
@@ -79,21 +78,7 @@ function makeTransform(added: Array<Record<string, unknown>>) {
 	}
 }
 
-function usePonytailHome(): void {
-	let ponytailHome = ''
-
-	beforeEach(async () => {
-		ponytailHome = await createPonytailHome()
-	})
-
-	afterEach(async () => {
-		await destroyPonytailHome(ponytailHome)
-	})
-}
-
 describe('ponytail V2 setup with mock context', () => {
-	usePonytailHome()
-
 	it('registers context and prompt hooks', async () => {
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
@@ -127,16 +112,23 @@ describe('ponytail V2 setup with mock context', () => {
 		expect(event.system).toHaveLength(1)
 	})
 
-	it('prompt hook switches the mode for /ponytail <mode>', async () => {
+	it('prompt hook switches the mode for /ponytail <mode> in that session only', async () => {
 		const writeSpy = vi.spyOn(fs, 'writeFileSync')
 		try {
 			const { ctx, hooks } = makeContext()
 			await v2Plugin.setup(ctx as never)
-			await hooks.prompt!({ prompt: { text: '/ponytail ultra please' } })
-			expect(getMode()).toBe('ultra')
-			await hooks.prompt!({ prompt: { text: 'just a normal prompt' } })
-			expect(getMode()).toBe('ultra')
-			expect(writeSpy).toHaveBeenCalledTimes(1)
+			await hooks.prompt!({
+				sessionID: 's-pony-mode',
+				prompt: { text: '/ponytail ultra please' },
+			})
+			expect(getMode('s-pony-mode')).toBe('ultra')
+			await hooks.prompt!({
+				sessionID: 's-pony-mode',
+				prompt: { text: 'just a normal prompt' },
+			})
+			expect(getMode('s-pony-mode')).toBe('ultra')
+			expect(getMode('s-pony-other')).toBe('full')
+			expect(writeSpy).not.toHaveBeenCalled()
 		} finally {
 			writeSpy.mockRestore()
 		}
@@ -145,23 +137,37 @@ describe('ponytail V2 setup with mock context', () => {
 	it('prompt hook ignores non-ponytail prompts and invalid modes', async () => {
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
-		await hooks.prompt!({ prompt: { text: 'just a normal prompt' } })
-		expect(getMode()).toBe('full')
-		await hooks.prompt!({ prompt: { text: '/ponytail bogus' } })
-		expect(getMode()).toBe('full')
+		await hooks.prompt!({
+			sessionID: 's-pony-invalid',
+			prompt: { text: 'just a normal prompt' },
+		})
+		expect(getMode('s-pony-invalid')).toBe('full')
+		await hooks.prompt!({
+			sessionID: 's-pony-invalid',
+			prompt: { text: '/ponytail bogus' },
+		})
+		expect(getMode('s-pony-invalid')).toBe('full')
 	})
 
 	it('ignores non-string metadata arguments and bare /ponytailx prompts', async () => {
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
+		const sessionID = 's-pony-meta-invalid'
 		await hooks.prompt!({
+			sessionID,
 			metadata: { wayforge: { command: 'ponytail', arguments: 123 } },
 		})
-		expect(getMode()).toBe('full')
-		await hooks.prompt!({ prompt: { text: '/ponytailx ultra' } })
-		expect(getMode()).toBe('full')
-		await hooks.prompt!({ prompt: { text: '/ponytail' } })
-		expect(getMode()).toBe('full')
+		expect(getMode(sessionID)).toBe('full')
+		await hooks.prompt!({
+			sessionID,
+			prompt: { text: '/ponytailx ultra' },
+		})
+		expect(getMode(sessionID)).toBe('full')
+		await hooks.prompt!({
+			sessionID,
+			prompt: { text: '/ponytail' },
+		})
+		expect(getMode(sessionID)).toBe('full')
 	})
 
 	it('context hook tolerates a system part without text', async () => {
@@ -1214,13 +1220,13 @@ describe('base/commands template invariants', () => {
 })
 
 describe('ponytail V2 prompt hook with wayforge metadata', () => {
-	usePonytailHome()
-
 	it('sets the mode from metadata for valid modes', async () => {
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
+		const sessionID = 's-pony-meta'
 		for (const mode of ['lite', 'full', 'ultra', 'off']) {
 			await hooks.prompt!({
+				sessionID,
 				metadata: {
 					wayforge: {
 						command: 'ponytail',
@@ -1228,25 +1234,29 @@ describe('ponytail V2 prompt hook with wayforge metadata', () => {
 					},
 				},
 			})
-			expect(getMode()).toBe(mode)
+			expect(getMode(sessionID)).toBe(mode)
 		}
 	})
 
 	it('ignores invalid or absent mode in metadata arguments', async () => {
 		const { ctx, hooks } = makeContext()
 		await v2Plugin.setup(ctx as never)
+		const sessionID = 's-pony-meta-invalid'
 		await hooks.prompt!({
+			sessionID,
 			metadata: {
 				wayforge: { command: 'ponytail', arguments: 'bogus mode' },
 			},
 		})
 		await hooks.prompt!({
+			sessionID,
 			metadata: { wayforge: { command: 'ponytail', arguments: '' } },
 		})
 		await hooks.prompt!({
+			sessionID,
 			metadata: { wayforge: { command: 'other', arguments: 'ultra' } },
 		})
-		expect(getMode()).toBe('full')
+		expect(getMode(sessionID)).toBe('full')
 	})
 })
 
