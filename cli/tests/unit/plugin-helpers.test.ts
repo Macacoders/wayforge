@@ -14,6 +14,7 @@ import { subscribeEvents } from '../../../base/plugins/lib/subscribe-events.js'
 import {
 	applyCommandMode,
 	applyMode,
+	clearMode,
 	getMode,
 	setMode,
 } from '../../../base/plugins/ponytail/ponytail-config.js'
@@ -206,6 +207,20 @@ describe('session-summary createSessionTracker', () => {
 		expect(session.tools.get('read')).toBe(2)
 		expect(session.commands.get('/compact')).toBe(1)
 	})
+
+	it('deleteSession drops accumulated state for one session', () => {
+		const tracker = createSessionTracker()
+		const session = tracker.getSession('s-delete')
+		tracker.accumulateTokens(session, 'planner', { input: 5 })
+		tracker.countTool(session, 'read')
+		expect(tracker.renderSummary('s-delete', session)).toContain('planner')
+
+		tracker.deleteSession('s-delete')
+		const fresh = tracker.getSession('s-delete')
+		expect(tracker.renderSummary('s-delete', fresh)).toContain(
+			'No token usage recorded for this session.',
+		)
+	})
 })
 
 describe('subscribe-events', () => {
@@ -293,6 +308,16 @@ describe('ponytail-config', () => {
 		setMode('ultra')
 		expect(getMode('cfg-invalid-mode')).toBe('lite')
 		expect(getMode('cfg-no-session')).toBe('full')
+	})
+
+	it('clearMode removes only one session override', () => {
+		setMode('lite', 'cfg-clear-a')
+		setMode('ultra', 'cfg-clear-b')
+		clearMode('cfg-clear-a')
+		expect(getMode('cfg-clear-a')).toBe('full')
+		expect(getMode('cfg-clear-b')).toBe('ultra')
+		clearMode('cfg-clear-b')
+		expect(getMode('cfg-clear-b')).toBe('full')
 	})
 
 	it('applyMode stores the first valid token for the session', () => {

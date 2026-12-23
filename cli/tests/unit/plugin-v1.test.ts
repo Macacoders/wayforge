@@ -143,6 +143,23 @@ describe('V1 ponytail plugin', () => {
 		)
 		expect(getMode(sessionID)).toBe('full')
 	})
+
+	it('event clears the stored mode on session.deleted', async () => {
+		const plugin = await ponytailServer({} as never)
+		const sessionID = 'v1-deleted-mode'
+		await plugin['command.execute.before']!(
+			{ command: 'ponytail', arguments: 'lite', sessionID } as never,
+			{} as never,
+		)
+		expect(getMode(sessionID)).toBe('lite')
+		await plugin.event!({
+			event: {
+				type: 'session.deleted',
+				properties: { info: { id: sessionID } },
+			},
+		} as never)
+		expect(getMode(sessionID)).toBe('full')
+	})
 })
 
 describe('V1 token-counter plugin', () => {
@@ -319,6 +336,36 @@ describe('V1 session-tracker plugin', () => {
 		const summary = await summaryFor(plugin, sessionID)
 		expect(summary).toContain('unknown')
 		expect(summary).toContain('4')
+	})
+
+	it('clears session state on session.deleted', async () => {
+		const plugin = await sessionTrackerServer({} as never)
+		const hooks = makeHooks(plugin)
+		const sessionID = 'v1-deleted-tracker'
+		await hooks['chat.params']!({ agent: 'planner', sessionID })
+		await hooks.event!({
+			event: {
+				type: 'message.part.updated',
+				properties: {
+					sessionID,
+					part: {
+						type: 'step-finish',
+						tokens: { input: 5 },
+					},
+				},
+			},
+		})
+		expect(await summaryFor(plugin, sessionID)).toContain('planner')
+
+		await hooks.event!({
+			event: {
+				type: 'session.deleted',
+				properties: { info: { id: sessionID } },
+			},
+		})
+		expect(await summaryFor(plugin, sessionID)).toContain(
+			'No token usage recorded for this session.',
+		)
 	})
 
 	it('event handler safely ignores malformed events', async () => {

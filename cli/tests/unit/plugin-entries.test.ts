@@ -13,6 +13,7 @@ const tempDirs = createTempDirTracker()
 const makeTempDir = tempDirs.make
 
 afterEach(async () => {
+	vi.restoreAllMocks()
 	vi.unstubAllEnvs()
 	await tempDirs.cleanup()
 })
@@ -60,16 +61,51 @@ interface HookRegistry {
 	prompt?: (event: unknown) => Promise<unknown>
 }
 
-function makeContext() {
+function makeContext(events: Array<unknown> = [], eventOverride?: unknown) {
 	const hooks: HookRegistry = {}
+	const source = makeEventSource(events)
 	const ctx = {
 		session: {
 			hook: async (name: string, fn: HookRegistry['context']) => {
 				hooks[name as keyof HookRegistry] = fn
 			},
 		},
+		event: eventOverride ?? source.event,
 	}
-	return { ctx, hooks }
+	return { ctx, hooks, subscriptions: source.subscriptions }
+}
+
+function makeDeferredEvents() {
+	const queue: unknown[] = []
+	let resolveNext: ((value: unknown) => void) | undefined
+	const event = {
+		subscribe: (options: { signal?: AbortSignal }) =>
+			(async function* () {
+				while (!options.signal?.aborted) {
+					if (queue.length > 0) {
+						yield queue.shift()
+						continue
+					}
+					const next = await new Promise<unknown>((resolve) => {
+						resolveNext = resolve
+					})
+					if (options.signal?.aborted) return
+					yield next
+				}
+			})(),
+	}
+	return {
+		event,
+		push(value: unknown) {
+			if (resolveNext) {
+				const resolve = resolveNext
+				resolveNext = undefined
+				resolve(value)
+			} else {
+				queue.push(value)
+			}
+		},
+	}
 }
 
 function makeTransform(added: Array<Record<string, unknown>>) {
@@ -180,6 +216,22 @@ describe('ponytail V2 setup with mock context', () => {
 		expect((event.system[1] as { text: string }).text).toContain(
 			'Ponytail Reuse-First Discipline',
 		)
+	})
+
+	it('clears the session mode on session.deleted events', async () => {
+		const deferred = makeDeferredEvents()
+		const { ctx, hooks } = makeContext([], deferred.event)
+		const cleanup = await v2Plugin.setup(ctx as never)
+		const sessionID = 's-pony-delete'
+		await hooks.prompt!({
+			sessionID,
+			prompt: { text: '/ponytail lite' },
+		})
+		expect(getMode(sessionID)).toBe('lite')
+
+		deferred.push({ type: 'session.deleted', data: { sessionID } })
+		await vi.waitFor(() => expect(getMode(sessionID)).toBe('full'))
+		if (typeof cleanup === 'function') cleanup()
 	})
 })
 
@@ -368,6 +420,23 @@ describe('session-tracker V2 setup with mock context', () => {
 		expect(subscriptions[0]!.signal?.aborted).toBe(false)
 		cleanup!()
 		expect(subscriptions[0]!.signal?.aborted).toBe(true)
+	})
+
+	it('clears session state on session.deleted events', async () => {
+		const { ctx, added } = makeTrackerContext([
+			STEP_ENDED('s-tracker-delete'),
+			{
+				type: 'session.deleted',
+				data: { sessionID: 's-tracker-delete' },
+			},
+		])
+		await sessionTrackerV2.setup(ctx as never)
+		await vi.waitFor(async () => {
+			const result = await readSummary(added, 's-tracker-delete')
+			expect(result.content).toContain(
+				'No token usage recorded for this session.',
+			)
+		})
 	})
 
 	it('token_summary on a fresh session reports no usage', async () => {
@@ -978,6 +1047,7 @@ describe('wayforge-commands V2 setup with mock context', () => {
 	})
 
 	it('still switches model and prompts when switchAgent throws', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
 		const { ctx, added, modelSwitched, prompted, order } =
 			makeCommandsContext(root)
@@ -1000,9 +1070,14 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		])
 		expect(prompted).toHaveLength(1)
 		expect(order).toEqual(['switchModel', 'prompt'])
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining('switchAgent failed'),
+			expect.any(Error),
+		)
 	})
 
 	it('is non-fatal when resolve model throws and still prompts when switchModel throws', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
 		const { ctx, added, modelSwitched, prompted } =
 			makeCommandsContext(root)
@@ -1032,6 +1107,10 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		).resolves.toBeUndefined()
 		expect(second.prompted).toHaveLength(1)
 		expect(second.modelSwitched).toHaveLength(0)
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining('switchModel failed'),
+			expect.any(Error),
+		)
 	})
 
 	it('fails safe when the commands directory is missing', async () => {

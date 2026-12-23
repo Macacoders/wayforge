@@ -11,6 +11,7 @@ import { subscribeEvents } from "../lib/subscribe-events.js";
 
 const {
   getSession,
+  deleteSession,
   accumulateTokens,
   countTool,
   countCommand,
@@ -86,8 +87,13 @@ export default Plugin.define({
     // Accumulate token usage from session events.
     return subscribeEvents(ctx, (event) => {
       const data = event?.data;
-      const sessionID = data?.sessionID;
+      const sessionID = data?.sessionID ?? data?.info?.id;
       if (!sessionID) return;
+      if (event.type === "session.deleted") {
+        deleteSession(sessionID);
+        pendingAgent.delete(sessionID);
+        return;
+      }
       if (event.type === "session.step.ended" && data.tokens) {
         const agent = pendingAgent.get(sessionID) || "unknown";
         accumulateTokens(getSession(sessionID), agent, data.tokens, data.cost);

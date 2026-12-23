@@ -30,6 +30,13 @@ export function setMode(mode, sessionID) {
   sessionModes.set(sessionID, mode);
 }
 
+/** Remove a session's stored override (session.deleted cleanup). */
+export function clearMode(sessionID) {
+  if (sessionID) {
+    sessionModes.delete(sessionID);
+  }
+}
+
 /** Parse a mode from free-form text (first token) and store it for the session. */
 export function applyMode(text, sessionID) {
   setMode(text.trim().split(/\s+/)[0], sessionID);

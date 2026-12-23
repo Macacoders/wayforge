@@ -1081,6 +1081,13 @@ describe('isRuntimeConfigStale', () => {
 		expect(isRuntimeConfigStale('opencode', file)).toBe(false)
 	})
 
+	it('returns true when a default plugins list also contains a non-string entry', () => {
+		const file = writeManagedConfig(
+			`{ "agents": {}, "providers": {}, "plugins": ["./.agents/plugins/ponytail", "./.agents/plugins/wayforge-commands", 42], "permissions": {}, "skills": [] }`,
+		)
+		expect(isRuntimeConfigStale('opencode', file)).toBe(true)
+	})
+
 	it('returns true for unparsable managed JSON containing "skills"', () => {
 		const file = writeManagedConfig(`{ "skills": [], "agents": {}`)
 		expect(() => isRuntimeConfigStale('opencode', file)).not.toThrow()

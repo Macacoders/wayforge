@@ -1,4 +1,4 @@
-import { applyMode, getMode } from "./ponytail-config.js";
+import { applyMode, clearMode, getMode } from "./ponytail-config.js";
 import { buildInstructions, HEADING } from "./ponytail-instructions.js";
 
 export async function server() {
@@ -52,6 +52,17 @@ export async function server() {
         }
       } catch {
         // ignore command hook errors
+      }
+    },
+
+    event: async ({ event } = {}) => {
+      try {
+        if (event?.type !== "session.deleted") {
+          return;
+        }
+        clearMode(event?.properties?.sessionID ?? event?.properties?.info?.id);
+      } catch {
+        // ignore event hook errors
       }
     },
   };

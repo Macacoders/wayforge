@@ -26,6 +26,13 @@ export function createSessionTracker() {
     return session;
   }
 
+  /** Remove one session's accumulated state (session.deleted cleanup). */
+  function deleteSession(sessionID) {
+    if (sessionID) {
+      sessions.delete(sessionID);
+    }
+  }
+
   function getAgent(session, agent) {
     const key = agent || "unknown";
     let record = session.agents.get(key);
@@ -180,6 +187,7 @@ export function createSessionTracker() {
 
   return {
     getSession,
+    deleteSession,
     accumulateTokens,
     countTool,
     countCommand,

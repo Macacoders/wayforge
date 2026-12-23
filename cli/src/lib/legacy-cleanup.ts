@@ -1,7 +1,12 @@
 import fs from 'fs-extra'
 import path from 'path'
 import { isManagedFile } from './manifest.js'
-import { isLegacyManagedPath, isPointerPath, posixPath } from './layout.js'
+import {
+	RETIRED_OPENCODE_COMMAND_POINTER,
+	isLegacyManagedPath,
+	isPointerPath,
+	posixPath,
+} from './layout.js'
 
 /** Whether a manifest entry is a legacy file a refresh may safely remove. */
 export function isCleanupEligibleLegacyPath(
@@ -12,7 +17,8 @@ export function isCleanupEligibleLegacyPath(
 	if (
 		!manifestPaths.includes(relPath) ||
 		!isLegacyManagedPath(relPath) ||
-		isPointerPath(relPath)
+		isPointerPath(relPath) ||
+		relPath === RETIRED_OPENCODE_COMMAND_POINTER
 	) {
 		return false
 	}

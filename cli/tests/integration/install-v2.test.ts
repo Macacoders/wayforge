@@ -496,6 +496,16 @@ describe('install v2 runtime integration', () => {
 				),
 			).toBe('# user command\n')
 			expect(
+				logs.some((line) =>
+					line.includes(
+						'legacy .opencode content is not managed by wayforge',
+					),
+				),
+			).toBe(true)
+			expect(
+				logs.some((line) => line.includes('  - .opencode/commands')),
+			).toBe(true)
+			expect(
 				logs.some((line) => line.includes('removed retired pointer')),
 			).toBe(false)
 		},
@@ -517,6 +527,16 @@ describe('install v2 runtime integration', () => {
 
 			expect(
 				fs.pathExistsSync(path.join(repo, '.opencode', 'commands')),
+			).toBe(true)
+			expect(
+				logs.some((line) =>
+					line.includes(
+						'legacy .opencode content is not managed by wayforge',
+					),
+				),
+			).toBe(true)
+			expect(
+				logs.some((line) => line.includes('  - .opencode/commands')),
 			).toBe(true)
 			expect(
 				logs.some((line) => line.includes('removed retired pointer')),

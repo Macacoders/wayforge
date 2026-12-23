@@ -6,6 +6,7 @@ import {
 
 const {
   getSession,
+  deleteSession,
   accumulateTokens,
   countTool,
   countCommand,
@@ -29,11 +30,16 @@ export async function server(input) {
       }),
     },
     // ── Hooks ───────────────────────────────────────────────────────
-    event: async ({ event }) => {
+    event: async ({ event } = {}) => {
       if (!event || !event.properties) return;
       const payload = event.properties;
-      const { sessionID } = payload;
+      const sessionID = payload.sessionID ?? payload.info?.id;
       if (!sessionID) return;
+      if (event.type === "session.deleted") {
+        deleteSession(sessionID);
+        pendingAgent.delete(sessionID);
+        return;
+      }
 
       const session = getSession(sessionID);
 

@@ -1,6 +1,12 @@
 import { Plugin } from "@opencode/plugin";
-import { applyCommandMode, applyMode, getMode } from "./ponytail-config.js";
+import {
+  applyCommandMode,
+  applyMode,
+  clearMode,
+  getMode,
+} from "./ponytail-config.js";
 import { buildInstructions, HEADING } from "./ponytail-instructions.js";
+import { subscribeEvents } from "../lib/subscribe-events.js";
 
 /** Wrap a hook body so plugin errors never reach the host. */
 function safeHook(fn) {
@@ -70,6 +76,13 @@ export default Plugin.define({
           applyCommandMode(event?.prompt?.text, event?.sessionID);
         }),
       );
+
+      const stopEvents = subscribeEvents(ctx, (event) => {
+        if (event?.type !== "session.deleted") return;
+        const data = event?.data;
+        clearMode(data?.sessionID ?? data?.info?.id);
+      });
+      return stopEvents;
     } catch {
       // ignore setup errors; plugin stays non-fatal
     }

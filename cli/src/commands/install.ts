@@ -489,11 +489,33 @@ function pruneEmptyDirs(dir: string, ctx: ManifestContext): void {
 }
 
 /**
+ * List legacy-tree entries without following links: regular files and link
+ * entries are leaves; linked directories are reported but never traversed.
+ */
+function walkLegacyEntries(dir: string): string[] {
+	const entries: string[] = []
+	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+		const full = path.join(dir, entry.name)
+		if (isLinkedDirectory(full) || entry.isSymbolicLink()) {
+			entries.push(full)
+			continue
+		}
+		if (entry.isDirectory()) {
+			entries.push(...walkLegacyEntries(full))
+		} else if (entry.isFile()) {
+			entries.push(full)
+		}
+	}
+	return entries
+}
+
+/**
  * Non-managed files still under the legacy tree. Managed files are excluded so
  * a dry-run reports the same residuals it would leave after a real cleanup.
  * Paths under this runtime's pointer directories are excluded too, because
  * `ensureRuntimePointers` already reports them (both share the pointer list
- * declared in `layout.ts`).
+ * declared in `layout.ts`). Link entries are reported as residual paths without
+ * being followed or deleted, including wrong-target/untracked symlinks.
  */
 function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 	const root = path.join(repo, LEGACY_ARTIFACT_ROOT)
@@ -505,7 +527,7 @@ function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 	}
 	const pointerPrefixes = pointerPathsFor(runtime).map((p) => `${p}/`)
 	const manifestPaths = readManagedManifest(repo)
-	return walkFiles(root)
+	return walkLegacyEntries(root)
 		.filter(
 			(file) =>
 				!isCleanupEligibleLegacyPath(
@@ -515,6 +537,7 @@ function collectLegacyResiduals(repo: string, runtime: Runtime): string[] {
 				),
 		)
 		.map((file) => posixPath(path.relative(repo, file)))
+		.filter((relPath) => !isPointerPath(relPath))
 		.filter(
 			(relPath) =>
 				!pointerPrefixes.some((prefix) => relPath.startsWith(prefix)),

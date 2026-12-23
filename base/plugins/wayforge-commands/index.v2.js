@@ -142,7 +142,11 @@ async function executeCommand(ctx, template, context) {
     if (template.agent && sessionID && ctx?.session?.switchAgent) {
       try {
         await ctx.session.switchAgent({ sessionID, agent: template.agent });
-      } catch {
+      } catch (error) {
+        console.warn(
+          `[wayforge-commands] switchAgent failed for ${template.name} (session ${sessionID})`,
+          error,
+        );
         // switch failures are isolated; continue with model switch and prompt
       }
     }
@@ -150,7 +154,11 @@ async function executeCommand(ctx, template, context) {
     if (model) {
       try {
         await ctx.session.switchModel({ sessionID, model });
-      } catch {
+      } catch (error) {
+        console.warn(
+          `[wayforge-commands] switchModel failed for ${template.name} (session ${sessionID})`,
+          error,
+        );
         // switch failures are isolated; continue with prompt submission
       }
     }

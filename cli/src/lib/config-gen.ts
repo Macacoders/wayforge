@@ -426,6 +426,7 @@ export function isRuntimeConfigStale(
 	const plugins = config[RUNTIME_SHAPES.opencode.keys.plugins]
 	return (
 		!Array.isArray(plugins) ||
+		!plugins.every((entry) => typeof entry === 'string') ||
 		DEFAULT_PLUGIN_ENTRIES.some((entry) => !plugins.includes(entry))
 	)
 }
