@@ -984,9 +984,9 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		expect(second.prompted).toHaveLength(1)
 	})
 
-	it('skips model switch and prompt when switchAgent throws', async () => {
+	it('still switches model and prompts when switchAgent throws', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
-		const { ctx, added, modelSwitched, prompted } =
+		const { ctx, added, modelSwitched, prompted, order } =
 			makeCommandsContext(root)
 		ctx.agent.get = async () => ({
 			data: { model: { providerID: 'openai', id: 'gpt-6-luna' } },
@@ -999,11 +999,17 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		await expect(
 			execute({ sessionID: 's-agent-throw-model', prompt: { text: 'x' } }),
 		).resolves.toBeUndefined()
-		expect(modelSwitched).toHaveLength(0)
-		expect(prompted).toHaveLength(0)
+		expect(modelSwitched).toEqual([
+			{
+				sessionID: 's-agent-throw-model',
+				model: { providerID: 'openai', id: 'gpt-6-luna' },
+			},
+		])
+		expect(prompted).toHaveLength(1)
+		expect(order).toEqual(['switchModel', 'prompt'])
 	})
 
-	it('is non-fatal when resolve model or switchModel throws', async () => {
+	it('is non-fatal when resolve model throws and still prompts when switchModel throws', async () => {
 		const root = await makeCommandsDir({ 'alpha.md': TEMPLATE })
 		const { ctx, added, modelSwitched, prompted } =
 			makeCommandsContext(root)
@@ -1031,7 +1037,8 @@ describe('wayforge-commands V2 setup with mock context', () => {
 		await expect(
 			executeSecond({ sessionID: 's-switch-model-throw', prompt: { text: 'x' } }),
 		).resolves.toBeUndefined()
-		expect(second.prompted).toHaveLength(0)
+		expect(second.prompted).toHaveLength(1)
+		expect(second.modelSwitched).toHaveLength(0)
 	})
 
 	it('fails safe when the commands directory is missing', async () => {

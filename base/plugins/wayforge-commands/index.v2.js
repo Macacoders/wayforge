@@ -119,7 +119,9 @@ async function resolveCommandModel(ctx, template) {
 /**
  * Execute a registered command: render the template, optionally switch the
  * session agent and model, and submit the prompt with wayforge metadata
- * attached. Non-fatal on any error.
+ * attached. Switch failures are isolated: a throwing `switchAgent` or
+ * `switchModel` never prevents the prompt from being submitted. Non-fatal on
+ * any error.
  */
 async function executeCommand(ctx, template, context) {
   try {
@@ -144,11 +146,19 @@ async function executeCommand(ctx, template, context) {
       : null;
 
     if (template.agent && sessionID && ctx?.session?.switchAgent) {
-      await ctx.session.switchAgent({ sessionID, agent: template.agent });
+      try {
+        await ctx.session.switchAgent({ sessionID, agent: template.agent });
+      } catch {
+        // switch failures are isolated; continue with model switch and prompt
+      }
     }
 
     if (model) {
-      await ctx.session.switchModel({ sessionID, model });
+      try {
+        await ctx.session.switchModel({ sessionID, model });
+      } catch {
+        // switch failures are isolated; continue with prompt submission
+      }
     }
 
     if (sessionID && ctx?.session?.prompt) {
