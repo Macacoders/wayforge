@@ -52,7 +52,7 @@ Install the workflow into a target repository:
 wfg install --repo /path/to/repo --providers openai-compatible
 ```
 
-`--runtime` selects the target runtime: `opencode` (default), `kilocode`, or `claude`.
+`--runtime` selects the target runtime: `opencode` (default), `kilocode`, or `claude`:
 
 ```bash
 wfg install --repo /path/to/repo --runtime claude
@@ -78,7 +78,6 @@ Use `--dry-run` to preview and `--force` to refresh managed files. Remove the CL
 - **`.kilo/agents` + `.kilo/commands`** — Kilo Code directory pointers to `.agents/` (Kilo no longer reads `.opencode/`).
 - **`.claude/agents`, `.claude/commands`, `.claude/skills`, `CLAUDE.md`** — Claude Code projection generated at install time from `base/**`. Agents, commands, and colliding skills are generated copies; skill-only entries link to `.agents/skills`. `CLAUDE.md` imports `@AGENTS.md`. These are build artifacts, not source.
 - **`.wayforge-managed`** — the manifest of managed paths (with a `project_id` header) that tracks everything wayforge owns.
-- **`token-counter`** — shipped under `.agents/plugins/token-counter/` but unregistered by default, as it was in V1 (the installer has never registered it or provisioned `gpt-tokenizer` into consuming repos); its dependency/provisioning fix is deferred to #273.
 
 Pi reads `.agents/skills/**/SKILL.md` natively and needs no installer step. OpenCode and Kilo still use pointers plus generated config; Claude Code is the exception — its translated projection is generated because its frontmatter must be translated (ADR-0048). Per-runtime materialization of `.agents/` for other runtimes is future work. See [`docs/compatibility-matrix.md`](./docs/compatibility-matrix.md) for verified runtime support.
 
@@ -143,10 +142,8 @@ wayforge ships an opt-in update notifier plugin (`base/plugins/wayforge-update/`
 
 Until installer plugin selection lands (#273), registration is manual. Add the entrypoint for your runtime to the generated config:
 
-- OpenCode 2.x — `opencode.jsonc`: add `./.agents/plugins/wayforge-update` (the directory, not `index.js`) to the `plugins` array; the package exports its V2 server (`index.v2.js`), TUI (`tui.js`), and RPC (`rpc.js`) parts through `exports`
+- OpenCode 2.x — `opencode.jsonc`: add `./.agents/plugins/wayforge-update` (the directory, not `index.js`) to the `plugins` array
 - Kilo Code — `kilo.jsonc`: add `./.agents/plugins/wayforge-update/kilo.js` to the `plugin` array
-
-OpenCode 2.x uses the plugin's server part (`index.v2.js`) for the gate, cache, and release fetch and its TUI part (`tui.js`, `exports["./tui"]`) for the toast via the `wayforge.update` RPC (`rpc.js`, `exports["./rpc"]`); the TUI part checks when the TUI opens and again on each `session.created`, and shows the toast once per version (deduped by durable TUI storage, in-memory state, and the server cache `notifiedVersion` ack). Toast display requires the TUI part, so headless/CLI-only runs stay silent. Visual toast validated on OpenCode 2.6.1 (2026-12-22, Windows, temp repo, `--standalone`, provider `opencode-go`; cache acked `notifiedVersion: v1.0.2`; ADR-0050/ADR-0051). Kilo Code keeps the V1 toast path (visual toast validation remains human-owned per ADR-0050).
 
 Registration alone is not enough. The runtime gate is the affirmative `WAYFORGE_UPDATE_CHECK` flag:
 
