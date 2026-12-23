@@ -3,6 +3,8 @@
 Date: 2026-06-25
 Status: Accepted
 
+> **Amended 2026-12-23:** ponytail mode is session-scoped in memory and never persisted (no `~/.config/opencode/.ponytail-active` state file; new sessions/projects start at `PONYTAIL_DEFAULT_MODE` or `full`). `/ponytail <mode>` overrides the default for its session; the V1 system hook uses the documented `(input, output)` contract and reads `input.sessionID`.
+
 ## Context
 
 Our agents had Phase 1 reuse-first guidance ("inspect existing patterns before creating new logic") but lacked a structured discipline for deciding *when* new code is actually needed. The [ponytail](https://github.com/DietrichGebert/ponytail) project (MIT, v4.8.0) provides exactly this: a 7-rung ladder applied before any code, intensity levels (off/lite/full/ultra), and a `ponytail:` comment convention for deferred-simplification tracking.
