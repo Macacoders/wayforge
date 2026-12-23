@@ -52,7 +52,7 @@ Install the workflow into a target repository:
 wfg install --repo /path/to/repo --providers openai-compatible
 ```
 
-`--runtime` selects the target runtime: `opencode` (default), `kilocode`, or `claude`. `--runtime opencode` requires **OpenCode 2.x** (target: `@opencode/cli` 2.6.1; validated 2026-12-22 on Windows with remaining unexercised checks listed in ADR-0051); an OpenCode 1.x install fails before any file is mutated. For offline/CI environments where the version check cannot resolve, set `WAYFORGE_OPENCODE_VERSION` (e.g. `2.6.1`) to pin the assumed version. See [ADR-0051](./docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md):
+`--runtime` selects the target runtime: `opencode` (default), `kilocode`, or `claude`.
 
 ```bash
 wfg install --repo /path/to/repo --runtime claude
@@ -73,8 +73,8 @@ Use `--dry-run` to preview and `--force` to refresh managed files. Remove the CL
 `wfg install` installs wayforge artifacts into one canonical `.agents/` tree and wires each runtime to it:
 
 - **`.agents/`** — installed agents, commands, skills, and plugins under `.agents/{agents,commands,skills,plugins}`. Runtime content lives here; `.opencode/` and `.kilo/` no longer hold wayforge copies.
-- **`opencode.jsonc` / `kilo.jsonc`** — generated runtime config. OpenCode 2.x emits the native V2 shape: plural `agents`/`providers`/`plugins`/`permissions` keys plus a `skills` array, with directory plugin entries (`./.agents/plugins/ponytail`, `./.agents/plugins/wayforge-commands`). Kilo Code keeps the V1 shape: `agent`/`provider`/`plugin` (file entry)/`permission` map and `skills.paths` (`.agents/plugins/ponytail/ponytail.mjs`). Shared agent frontmatter carries only the V1 `permission:` map, which Kilo consumes directly and OpenCode 2.x translates into equivalent V2 rules (ADR-0051, amended 2026-12-22). See [ADR-0051](./docs/ai/decisions/ADR-0051-opencode-v2-runtime-shape.md).
-- **`.opencode/agents`** — OpenCode directory pointer to `.agents/agents` (relative symlink, or Windows junction fallback); `.opencode/commands` is retired for OpenCode V2, where commands are registered from `.agents/commands/*.md` by the default `wayforge-commands` plugin. Command frontmatter keeps `agent:` routing and supports optional `model:`; model precedence is command `model:` → selected agent's configured model → current session model, applied via `ctx.session.switchModel` before prompting.
+- **`opencode.jsonc` / `kilo.jsonc`** — generated runtime config. OpenCode 2.x emits the native V2 shape: plural `agents`/`providers`/`plugins`/`permissions` keys plus a `skills` array, with directory plugin entries (`./.agents/plugins/ponytail`, `./.agents/plugins/wayforge-commands`). Kilo Code keeps the V1 shape: `agent`/`provider`/`plugin` (file entry)/`permission` map and `skills.paths` (`.agents/plugins/ponytail/ponytail.mjs`).
+- **`.opencode/agents`** — OpenCode directory pointer to `.agents/agents` (relative symlink, or Windows junction fallback);
 - **`.kilo/agents` + `.kilo/commands`** — Kilo Code directory pointers to `.agents/` (Kilo no longer reads `.opencode/`).
 - **`.claude/agents`, `.claude/commands`, `.claude/skills`, `CLAUDE.md`** — Claude Code projection generated at install time from `base/**`. Agents, commands, and colliding skills are generated copies; skill-only entries link to `.agents/skills`. `CLAUDE.md` imports `@AGENTS.md`. These are build artifacts, not source.
 - **`.wayforge-managed`** — the manifest of managed paths (with a `project_id` header) that tracks everything wayforge owns.
