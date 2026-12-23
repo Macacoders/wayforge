@@ -3,7 +3,7 @@
 Date: 2026-06-25
 Status: Accepted
 
-> **Amended 2026-12-23:** ponytail mode is session-scoped in memory and never persisted (no `~/.config/opencode/.ponytail-active` state file; new sessions/projects start at `PONYTAIL_DEFAULT_MODE` or `full`). `/ponytail <mode>` overrides the default for its session; the V1 system hook uses the documented `(input, output)` contract and reads `input.sessionID`.
+> **Amended 2026-12-23:** ponytail mode is session-scoped in memory and never persisted (no `~/.config/opencode/.ponytail-active` state file; new sessions/projects start at `PONYTAIL_DEFAULT_MODE` or `full`). `/ponytail <mode>` overrides the default for its session; the V1 system hook uses the documented `(input, output)` contract and reads `input.sessionID`. Local Kilo 7.3.8/7.8.17/7.9.0 V1 revalidation confirmed this hook contract and `/ponytail lite` system-prompt injection on 2026-12-23; OpenCode 2.6.1 confirmed context injection and session-scoped behavior, while the V2 `wayforge-commands` execute/metadata path still needs a command-surface smoke.
 
 ## Context
 

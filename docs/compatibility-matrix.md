@@ -1,6 +1,6 @@
 # Runtime Compatibility Matrix
 
-Date: 2026-12-22
+Date: 2026-12-22 (updated 2026-12-23)
 
 Scope: wayforge installs content once into `.agents/`. OpenCode and Kilo Code reach it through runtime-specific directory pointers or generated config paths (ADR-0046); Claude Code reaches it through a generated projection (`.claude/**` + `CLAUDE.md`, ADR-0048). `verified` means the artifact was exercised against the named runtime version, revision, and environment stated in its evidence. `pending` means the implementation is in place but has not been exercised on the required post-fix environment; historical evidence does not change that status. `n/a` means the runtime does not consume that artifact format.
 
@@ -11,6 +11,8 @@ Scope: wayforge installs content once into `.agents/`. OpenCode and Kilo Code re
 | Skills | verified — 2026-12-22 OpenCode 2.6.1 `opencode-go` temp install: `/ponytail lite` loaded the ponytail skill from `.agents/skills` (`token_summary` showed `skill: 1`); config carries the `skills` array | verified — 2026-10-28 post-fix Windows check; rechecked 2026-12-22 on Kilo 7.9.0/7.8.17: the ponytail skill loaded from `.agents/skills` | pending - Pi 0.73.1 package documentation confirms .agents/skills/**/SKILL.md auto-discovery, but no active session was run; explicit maintainer waiver still required | pending — 9 colliding skills generated, 4 skill-only entries linked (junction fallback observed on Windows); no Claude Code session run yet |
 | Memory | pending — the installer path (managed `AGENTS.md`) is covered by automated validation, but runtime `AGENTS.md` loading was not exercised on OpenCode 2.6.1 | pending — same: installer path covered, runtime `AGENTS.md` loading not exercised in this matrix | n/a — Pi AGENTS.md loading not in scope | pending — `CLAUDE.md` generated with `@AGENTS.md` (automated CLI smoke); `/memory` not exercised in a session |
 | Plugins | verified — 2026-12-22 OpenCode 2.6.1 `opencode-go` temp install: `./.agents/plugins/ponytail`, `wayforge-commands`, and registered `session-tracker` loaded and ran (`token_summary` tool and command flow observed) | verified — 2026-12-22 Kilo 7.9.0 (`openai-compatible`/`opencode-go`) and 7.8.17 (`openai-compatible`): V1 `ponytail.mjs` entry loaded, ponytail skill/mode worked, no `options.permissions` leak | n/a — Pi does not consume OpenCode plugin modules | n/a — no plugin projection; the ponytail plugin port is a follow-up (ADR-0048) |
+
+**Post-validation note (2026-12-23):** the `verified` rows above reflect the 2026-12-22 runtime runs. Target revalidation on 2026-12-23 via `npx` confirmed Kilo 7.3.8, 7.8.17, and 7.9.0 V1 hooks (`experimental.chat.system.transform` `{sessionID, model}` -> mutable `{system: string[]}`; `command.execute.before` `{command, sessionID, arguments}`) and an installed `/ponytail lite` smoke with `PONYTAIL_DEFAULT_MODE=off` injected the lite instruction into `output.system` with response `OK`. OpenCode 2.6.1 loaded the V2 plugins, injected lite instructions under `PONYTAIL_DEFAULT_MODE=off`, and a subsequent fresh session had no lite injection; however CLI `opencode run "/ponytail lite"` sent raw prompt text without `metadata.wayforge` (raw fallback applied lite) and did not invoke `wayforge-commands.execute` despite 15 commands registering, so the V2 command execute/metadata path still needs a TUI/command-surface smoke. Remaining 2026-12-23 changes (`switchAgent`/`switchModel` failure isolation, retired-pointer removal on any refresh) are covered by automated tests at head `6fdf28b` (30 files, 734 passed / 18 skipped; all skipped tests symlink-guarded), plus the current working-tree follow-up tests.
 
 ## Pointer mechanism
 
@@ -156,6 +158,11 @@ for the new single-frontmatter/plugin-entrypoint surface.
 Remaining unexercised (protocol in
 [ADR-0051](ai/decisions/ADR-0051-opencode-v2-runtime-shape.md)): runtime
 `AGENTS.md` memory loading (Memory rows remain `pending`), free-tier
-default-model behavior without top-level `model`/`small_model`, stale V1-shaped config regeneration without `--force`, the kilocode-refresh-over-V1-shaped-opencode.jsonc gate asymmetry, and the Kilo V1 plugin entrypoint re-check beyond the
-ponytail presence observed. Token-counter validation is deferred to #273;
+default-model behavior without top-level `model`/`small_model`, stale V1-shaped config regeneration without `--force`, the kilocode-refresh-over-V1-shaped-opencode.jsonc gate asymmetry, the Kilo V1 plugin entrypoint re-check beyond the
+ponytail presence observed, the V2 `wayforge-commands` `execute`/`metadata.wayforge`
+runtime path through a real command surface (OpenCode 2.6.1 CLI `opencode run
+"/ponytail lite"` used the raw prompt fallback without metadata), and live
+revalidation of `switchAgent`/`switchModel` failure isolation and
+retired-pointer removal on any refresh (Kilo 7.3.8/7.8.17/7.9.0 and OpenCode
+2.6.1 hook/lite revalidation was recorded on 2026-12-23). Token-counter validation is deferred to #273;
 Pi and Claude Code remain pending per their rows.
