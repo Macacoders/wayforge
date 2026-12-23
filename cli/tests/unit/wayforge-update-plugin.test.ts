@@ -796,9 +796,11 @@ describe('entrypoints', () => {
 
 			const hooks = await load({ client } as never)
 			await expectToastAfterSession(hooks, client)
-			expect(existsSync(cachePath)).toBe(true)
-			const cache = JSON.parse(await fsReadFile(cachePath, 'utf8'))
-			expect(cache.notifiedVersion).toBe('v1.0.3')
+			await vi.waitFor(async () => {
+				expect(existsSync(cachePath)).toBe(true)
+				const cache = JSON.parse(await fsReadFile(cachePath, 'utf8'))
+				expect(cache.notifiedVersion).toBe('v1.0.3')
+			})
 
 			// Simulate a new process: fresh notifier, same env, real fs.
 			const fetchMock2 = redirectFetch('v1.0.3')
